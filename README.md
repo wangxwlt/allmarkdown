@@ -1,30 +1,40 @@
 # allmarkdown
 
-将 `docx` / `pdf` / `xlsx` / `xls` / `txt` 一键转换为 Markdown 的命令行工具与 Python 库。
+> [中文版点击这里](README.zh-CN.md)
 
-针对中文文档做了深度优化：自动识别「第X条 / 第一章 / 1.1」等编号并还原为 Markdown 标题层级，表格竖线与换行自动转义，PDF 粗体/斜体/粗斜体忠实还原为 `**` / `*` / `***`。
+A command-line tool and Python library that converts `docx` / `pdf` / `xlsx` / `xls` / `txt` files to Markdown in one step.
 
-## 特性
+Deeply optimized for Chinese documents: automatically recognizes numbering such as 「第X条 / 第一章 / 1.1」 and restores them as Markdown heading levels, escapes table pipes and line breaks correctly, and faithfully reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
 
-- 5 种格式全覆盖：docx、pdf、xlsx、xls、txt
-- 语义化标题层级：中文结构词（第X条、第X章）、英文结构词（Article N）、小数编号（1.1）、列举编号（一、/（1）/1、）自动映射为 `#` / `##` / `###`
-- 表格转义：竖线 `|` 与换行 `<br>` 正确处理，合并单元格支持多种填充策略
-- PDF 富文本：粗体 / 斜体 / 粗斜体、双栏布局、页眉过滤
-- 简洁 CLI 与可编程 API
+## Background
 
-## 支持的格式
+Large language models (LLMs) process input more efficiently when it is in Markdown, and heading levels are among the most important information in a structured document—they enable document chunking and precise information extraction. However, existing document-to-Markdown tools generally cannot recognize and preserve heading levels well, which motivated the development of allmarkdown.
 
-| 格式 | 依赖 | 说明 |
+allmarkdown extracts headings on the principle of "prefer false positives over misses": an extra recognized heading can be corrected afterwards, but a missed heading is hard to discover.
+
+## Features
+
+- Full coverage of 5 formats: docx, pdf, xlsx, xls, txt
+- Semantic heading levels: Chinese structural words (第X条, 第X章), English structural words (Article N), decimal numbering (1.1), and list numbering (一、 / （1） / 1、) are automatically mapped to `#` / `##` / `###`
+- Table escaping: pipe `|` and line break `<br>` handled correctly; merged cells support multiple fill strategies
+- PDF rich text: bold / italic / bold-italic, two-column layout, header filtering
+- Concise CLI and programmable API
+
+## Supported formats
+
+| Format | Dependency | Description |
 | --- | --- | --- |
-| docx | python-docx | 段落、标题、表格、富文本、超链接 |
-| pdf | pymupdf | 文本、富文本、双栏、页眉过滤 |
-| xlsx | openpyxl | 多 sheet、合并单元格、公式值 |
-| xls | xlrd | 老式二进制表格 |
-| txt | 无 | 标题层级推断 |
+| docx | python-docx | Paragraphs, headings, tables, rich text, hyperlinks |
+| pdf | pymupdf | Text, rich text, two columns, header filtering |
+| xlsx | openpyxl | Multiple sheets, merged cells, formula values |
+| xls | xlrd | Legacy binary spreadsheet |
+| txt | none | Heading-level inference |
 
-## 安装
+> The legacy binary `.doc` format is not supported yet. To convert such files, first save them as `.docx` with Word/WPS, then convert.
 
-从源码安装：
+## Installation
+
+Install from source:
 
 ```bash
 git clone https://github.com/wangxwlt/allmarkdown.git
@@ -32,40 +42,82 @@ cd allmarkdown
 pip install .
 ```
 
-开发安装（含测试依赖）：
+Development install (with test dependencies):
 
 ```bash
 pip install -e ".[test]"
 ```
 
-## 命令行用法
+## Command line
 
 ```bash
-# 转换单个文件，输出到同目录
-allmarkdown 文件.pdf
+# Convert a single file, output next to it
+allmarkdown file.pdf
 
-# 转换整个目录，输出到指定目录
+# Convert a whole directory to a target directory
 allmarkdown ./docs -o ./markdown
 
-# 查看帮助
+# Show help
 allmarkdown --help
 ```
+
+Command-line arguments:
+
+| Argument | Description |
+| --- | --- |
+| `input` | Input file or directory path (required) |
+| `-o`, `--output-dir` | Output directory; for a single file defaults to the source file's directory, for a directory defaults to in-place output |
+| `--add-toc` | Generate a table of contents with GitHub anchors |
+| `--keep-original-toc` | Keep the original Word auto-generated TOC in docx (skipped by default) |
+| `--fill-merged-cells` | Merged-cell fill strategy: `v` (default, fill vertically and leave horizontal blank), `h` (fill horizontally and leave vertical blank), `both` (fill all), `none` (blank all) |
+| `--force` | Force re-conversion, ignoring the cache |
 
 ## Python API
 
 ```python
-from allmarkdown import convert_to_md, SUPPORTED_EXTENSIONS
+from pathlib import Path
+from allmarkdown import convert_to_md, convert_all, SUPPORTED_EXTENSIONS
 
-print(SUPPORTED_EXTENSIONS)  # 支持的后缀列表
+print(SUPPORTED_EXTENSIONS)  # supported suffixes
 
-ok, markdown = convert_to_md("文件.pdf")  # 单文件
-ok, markdown = convert_to_md("目录/")      # 整个目录，合并输出
+# Single file: returns (output path, Markdown text)
+md_path, markdown = convert_to_md(Path("file.pdf"))
+
+# Directory: converts each file, returns a list of results
+results = convert_all(Path("directory/"))
+for r in results:
+    if r["error"] is None:
+        print(r["file_path"])
 ```
 
-## 横向评测
+`convert_to_md(file_path, output_dir=None, add_toc=False, keep_original_toc=False, fill_merged_cells="v")` returns `(md_path, md_content)`, where `md_path` is the output file path (the source file path when `output_dir` is omitted) and `md_content` is the Markdown text:
 
-与 markitdown / pandoc / anydoc 的完整对比（格式支持、质量检查点、真实样本指标）见 [docs/benchmark.md](docs/benchmark.md)。
+| Argument | Description |
+| --- | --- |
+| `file_path` | Source file path (`Path`) |
+| `output_dir` | Output directory; when omitted, no file is written and only the content is returned |
+| `add_toc` | Generate a table of contents with GitHub anchors |
+| `keep_original_toc` | Keep the original Word auto-generated TOC in docx (skipped by default) |
+| `fill_merged_cells` | Merged-cell fill strategy: `none` / `h` / `v` / `both` (default `v`) |
 
-## 许可证
+`convert_all(input_dir, output_dir=None, force_reconvert=False, add_toc=False, keep_original_toc=False, fill_merged_cells="v", progress_callback=None)` returns `[{file_path, abs_path, md_content, error}, ...]`:
 
-[AGPL-3.0](LICENSE)。个人使用免费；商用或分发衍生作品需同样以 AGPL-3.0 开源。
+| Argument | Description |
+| --- | --- |
+| `input_dir` | Source directory |
+| `output_dir` | Output directory; when omitted, no file is written and only results are returned |
+| `force_reconvert` | Force re-conversion, ignoring the cache |
+| `add_toc` | Generate a table of contents with GitHub anchors |
+| `keep_original_toc` | Keep the original Word auto-generated TOC in docx |
+| `fill_merged_cells` | Merged-cell fill strategy: `none` / `h` / `v` / `both` |
+| `progress_callback` | Progress callback with signature `(msg, current, total)` |
+
+Where `error` being `None` means the conversion succeeded.
+
+## Benchmark
+
+For a full comparison with markitdown / pandoc / anydoc (format support, quality checkpoints, real-sample metrics), see [docs/benchmark.md](docs/benchmark.md).
+
+## License
+
+[AGPL-3.0](LICENSE). Free for personal use; commercial use or distribution of derivative works must also be open-sourced under AGPL-3.0.
