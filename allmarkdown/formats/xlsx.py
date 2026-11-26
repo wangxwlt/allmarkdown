@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ..common import _table_to_md
 from ..core import register
 
 
@@ -21,16 +22,14 @@ def convert(file_path: Path, **options) -> str:
         if ws.max_row == 0:
             continue
 
-        header_added = False
+        rows = []
         for row in ws.iter_rows(min_row=1, max_row=ws.max_row, values_only=True):
-            cells = [str(c).replace("|", "\\|").replace("\n", "<br>") if c is not None else ""
-                     for c in row]
+            cells = ["" if c is None else str(c) for c in row]
             if all(c == "" for c in cells):
                 continue
-            lines.append("| " + " | ".join(cells) + " |")
-            if not header_added:
-                lines.append("| " + " | ".join(["---"] * len(cells)) + " |")
-                header_added = True
+            rows.append(cells)
+        if rows:
+            lines.append(_table_to_md(rows))
         lines.append("")
 
     wb.close()

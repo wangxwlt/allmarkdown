@@ -47,17 +47,17 @@ def test_numbering_signature():
 
 def test_build_heading_levels():
     lv = _build_heading_levels([
-        ("第一章 总则", "struct:章"),
-        ("第一条 目的", "struct:条"),
-        ("第二章 分则", "struct:章"),
-        ("第二条 内容", "struct:条"),
+        ("第一章 总则", "struct:章", None),
+        ("第一条 目的", "struct:条", None),
+        ("第二章 分则", "struct:章", None),
+        ("第二条 内容", "struct:条", None),
     ])
     assert lv == [1, 2, 1, 2]
 
     lv = _build_heading_levels([
-        ("1 总则", "num:0:space"),
-        ("1.1 概述", "num:1:dot"),
-        ("1.1.1 细节", "num:2:dot"),
+        ("1 总则", "num:0:space", None),
+        ("1.1 概述", "num:1:dot", None),
+        ("1.1.1 细节", "num:2:dot", None),
     ])
     assert lv == [1, 2, 3]
 
@@ -155,9 +155,9 @@ def test_docx_headings(tmp_path):
 
     md = convert_text(h_docx)
     lines = md.splitlines()
-    assert "# 一级标题" in lines
-    assert "## 二级标题" in lines
-    assert "### 三级标题" in lines
+    assert "## 一级标题" in lines
+    assert "### 二级标题" in lines
+    assert "#### 三级标题" in lines
     assert "正文内容" in lines
 
 
@@ -301,14 +301,14 @@ def test_txt_headings(tmp_path):
 # corner case 层：examples 脏样例
 # --------------------------------------------------------------------------
 def test_corner_txt():
-    md = convert_text(ROOT / "examples" / "messy.txt")
+    md = convert_text(ROOT / "examples" / "samples" / "synthetic" / "messy.txt")
     assert "## 第一章 总则" in md
     assert "## 第二章 分则" in md
     assert all(s in md for s in ("一、基本原则", "第1节 附则"))
 
 
 def test_corner_docx():
-    md = convert_text(ROOT / "examples" / "messy.docx")
+    md = convert_text(ROOT / "examples" / "samples" / "synthetic" / "messy.docx")
     assert "## **第一章 总则**" in md
     assert "### 第一条 目的" in md
     assert "1. 列表项一" in md and "2. 列表项二" in md
@@ -317,7 +317,7 @@ def test_corner_docx():
 
 
 def test_corner_pdf():
-    md = convert_text(ROOT / "examples" / "messy.pdf")
+    md = convert_text(ROOT / "examples" / "samples" / "synthetic" / "messy.pdf")
     assert "## 第二章 背景" in md
     assert "测试文档" not in md
     assert "Right column text" in md and "second right line" in md
@@ -325,7 +325,7 @@ def test_corner_pdf():
 
 
 def test_corner_xlsx():
-    md = convert_text(ROOT / "examples" / "messy.xlsx")
+    md = convert_text(ROOT / "examples" / "samples" / "synthetic" / "messy.xlsx")
     assert "## 数据" in md
     assert "| 合并表头 |  |" in md
     assert "| a\\|b | x<br>y |" in md

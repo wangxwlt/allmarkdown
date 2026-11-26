@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成不规范（corner case 倾向）的测试样例到 examples/ 顶层。
+"""生成不规范（corner case 倾向）的测试样例到 examples/samples/synthetic/。
 
 刻意构造的 corner case：
   docx: 无 Heading 样式的手工编号标题、自动编号/项目符号列表、嵌套表格、特殊字符
@@ -127,11 +127,13 @@ def gen_messy_txt(path):
 
 
 def main():
-    gen_messy_docx(EXAMPLES / "messy.docx")
-    gen_messy_pdf(EXAMPLES / "messy.pdf")
-    gen_messy_xlsx(EXAMPLES / "messy.xlsx")
-    gen_messy_txt(EXAMPLES / "messy.txt")
-    print("生成完毕 ->", EXAMPLES)
+    out = EXAMPLES / "samples" / "synthetic"
+    out.mkdir(parents=True, exist_ok=True)
+    gen_messy_docx(out / "messy.docx")
+    gen_messy_pdf(out / "messy.pdf")
+    gen_messy_xlsx(out / "messy.xlsx")
+    gen_messy_txt(out / "messy.txt")
+    print("生成完毕 ->", out)
 
 
 if __name__ == "__main__":

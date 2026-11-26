@@ -16,14 +16,9 @@ htmlcov/
 .DS_Store
 
 # 真实评测文档（本地保留，不进仓库，仅用于横向评测）
-examples/EU_MDD_93_42_EEC_Medical_Device_Directive.pdf
-examples/GDPR_2016_679.pdf
-examples/gov_nist_digital_identity.pdf
-examples/paper_attention.pdf
-examples/paper_bert.pdf
-examples/医疗器械经营监督管理办法.pdf
-examples/医疗器械经营质量管理规范.docx
-examples/政府工作报告2026.txt
+examples/samples/real/*
+!examples/samples/real/sample_spreadsheet.xlsx
 
 # 横向评测输出（本地生成）
 examples/benchmark_output/
+allmarkdown.code-workspace

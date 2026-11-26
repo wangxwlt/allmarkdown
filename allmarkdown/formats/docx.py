@@ -3,7 +3,10 @@
 import re
 from pathlib import Path
 
-from ..common import _build_heading_levels, _numbering_signature, _table_to_md
+from ..common import (
+    _build_doc_title, _build_heading_levels, _norm_heading, _numbering_signature,
+    _strip_toc_page, _table_to_md,
+)
 from ..core import register
 
 
@@ -249,6 +252,91 @@ def _paragraph_has_toc_field(para) -> tuple[bool, bool, bool]:
     return has_begin, has_simple, has_end
 
 
+# Word 自动目录条目样式：TOC1/TOC2/TOC3...（可能带空格），层级即样式编号
+_TOC_STYLE_RE = re.compile(r'^TOC\s*(\d+)$', re.IGNORECASE)
+
+
+def _parse_toc_field_entries(blocks):
+    """从 Word 自动目录域段落解析目录条目，返回 [(归一化标题, level), ...]。
+
+    层级来自 TOC n 样式（TOC1=一级=1，TOC2=二级=2...），与 _build_heading_levels
+    的 1-based 层级对齐；无 TOC 样式的条目按一级处理。
+    """
+    entries = []
+    for kind, block, is_toc in blocks:
+        if kind != "para" or not is_toc:
+            continue
+        text = block.text.strip()
+        if not text:
+            continue
+        style_name = block.style.name if block.style is not None else None
+        level = 1
+        m = _TOC_STYLE_RE.match(style_name or '')
+        if m:
+            level = int(m.group(1))
+        title = _strip_toc_page(text)
+        if title:
+            entries.append((_norm_heading(title), level))
+    return entries
+
+
+def _para_visual_meta(para) -> dict:
+    """提取段落主要视觉特征（样式/字体/字号/加粗/斜体），用于标题视觉降级判定。
+
+    优先取 run 级属性（首个非空 run 的值），run 级缺失时回退段落样式级；
+    字号统一转为 pt 浮点数，字体保留原名（归一化在 common 层完成）。
+    """
+    font = size = None
+    bold = italic = None
+    for r in para.runs:
+        if not r.text.strip():
+            continue
+        if font is None and r.font.name:
+            font = r.font.name
+        if size is None and r.font.size is not None:
+            size = r.font.size.pt
+        if bold is None and r.font.bold is not None:
+            bold = bool(r.font.bold)
+        if italic is None and r.font.italic is not None:
+            italic = bool(r.font.italic)
+        if font is not None and size is not None and bold is not None and italic is not None:
+            break
+    style_obj = para.style
+    if style_obj is not None:
+        sf = style_obj.font
+        if font is None and sf.name:
+            font = sf.name
+        if size is None and sf.size is not None:
+            size = sf.size.pt
+        if bold is None and sf.bold is not None:
+            bold = bool(sf.bold)
+        if italic is None and sf.italic is not None:
+            italic = bool(sf.italic)
+    return {
+        'style': style_obj.name if style_obj is not None else None,
+        'font': font,
+        'size': size,
+        'bold': bold,
+        'italic': italic,
+    }
+
+
+def _heading_level(style) -> int | None:
+    """从段落样式推断标题层级（1-based：Heading 1=1、Heading 2=2...），非标题返回 None。
+
+    依据显示名 style.name 而非 style_id：第三方工具生成的 docx 会把内置样式的
+    style_id 重写为短 ID（如 '1'/'2'），但 name 保持 'Heading 1'/'heading 1'。
+    输出时 +1 得 H2/H3，与手动编号推断、txt/pdf 的正文标题层级对齐。
+    """
+    if style is None:
+        return None
+    name = (style.name or "").strip().lower()
+    if not name.startswith("heading"):
+        return None
+    suffix = name[len("heading"):].strip()
+    return int(suffix) if suffix.isdigit() else None
+
+
 @register(".docx")
 def convert(file_path: Path, **options) -> str:
     """纯 python-docx 解析 docx，保留标题层级、自动编号与表格，按文档顺序输出。
@@ -329,8 +417,7 @@ def convert(file_path: Path, **options) -> str:
         num_id, _ = _get_num_info(block)
         if num_id is not None:
             continue
-        style_id = block.style.style_id if block.style is not None else None
-        if style_id and style_id.startswith("Heading"):
+        if _heading_level(block.style) is not None:
             continue
         stripped = block.text.strip()
         if not stripped:
@@ -339,8 +426,9 @@ def convert(file_path: Path, **options) -> str:
         if clean == file_path.stem:
             continue
         sig = _numbering_signature(clean)
-        paras.append((clean, sig))
-    levels = _build_heading_levels(paras)
+        paras.append((clean, sig, _para_visual_meta(block)))
+    toc_entries = _parse_toc_field_entries(blocks)
+    levels = _build_heading_levels(paras, toc_entries=toc_entries)
 
     # 第二遍：按顺序输出
     counters = {}
@@ -349,14 +437,11 @@ def convert(file_path: Path, **options) -> str:
     for _kind, _block, _is_toc in blocks:
         if _kind != "para" or _is_toc:
             continue
-        _sid = _block.style.style_id if _block.style is not None else None
-        if _sid == "Title" and _block.text.strip():
+        _sname = (_block.style.name or "").strip() if _block.style is not None else ""
+        if _sname.lower() == "title" and _block.text.strip():
             doc_title_block = _block
             break
-    if doc_title_block is not None:
-        out = [f"# {doc_title_block.text.strip()}"]
-    else:
-        out = [f"# {file_path.stem}"]
+    out = [_build_doc_title(doc_title_block.text if doc_title_block else None, file_path)]
     idx = 0
     for kind, block, is_toc in blocks:
         if is_toc:
@@ -373,7 +458,6 @@ def convert(file_path: Path, **options) -> str:
 
         para = block
         text = para.text.strip()
-        style_id = para.style.style_id if para.style is not None else None
 
         # 计算自动编号文字（numbering.xml 中定义的 lvlText + 计数器）
         num_text = ""
@@ -407,11 +491,7 @@ def convert(file_path: Path, **options) -> str:
                 num_text = ".".join(parts) + "."
 
         # 标题层级：优先 Word 原生 Heading 样式，其次手动编号签名推断
-        level = None
-        if style_id and style_id.startswith("Heading"):
-            suffix = style_id[len("Heading"):]
-            if suffix.isdigit():
-                level = int(suffix) - 1
+        level = _heading_level(para.style)
 
         # 标题保持纯文本，正文/列表应用加粗/斜体/代码格式
         body_text = text if level is not None else _runs_to_md(para).strip()

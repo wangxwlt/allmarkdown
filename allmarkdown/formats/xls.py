@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ..common import _table_to_md
 from ..core import register
 
 
@@ -17,16 +18,15 @@ def convert(file_path: Path, **options) -> str:
 
     for sheet in wb.sheets():
         lines.append(f"## {sheet.name}\n")
-        header_added = False
+        rows = []
         for row_idx in range(sheet.nrows):
-            cells = [str(sheet.cell_value(row_idx, col_idx)).replace("|", "\\|").replace("\n", "<br>")
+            cells = [str(sheet.cell_value(row_idx, col_idx))
                      for col_idx in range(sheet.ncols)]
             if all(c.strip() == "" for c in cells):
                 continue
-            lines.append("| " + " | ".join(cells) + " |")
-            if not header_added:
-                lines.append("| " + " | ".join(["---"] * len(cells)) + " |")
-                header_added = True
+            rows.append(cells)
+        if rows:
+            lines.append(_table_to_md(rows))
         lines.append("")
 
     return "\n".join(lines)
