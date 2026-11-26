@@ -1,6 +1,6 @@
-"""allmarkdown —— 将 docx / pdf / xlsx / xls / txt 转为 Markdown 的独立工具库。"""
+"""allmarkdown - a standalone library that converts docx / pdf / xlsx / xls / txt to Markdown."""
 
-from . import formats  # noqa: F401  触发各格式模块注册
+from . import formats  # noqa: F401  triggers format-module registration
 from .core import SUPPORTED_EXTENSIONS, convert_all, convert_to_md
 
 __version__ = "0.0.1"

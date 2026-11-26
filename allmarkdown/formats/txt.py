@@ -1,4 +1,4 @@
-"""txt 转换：直接解析，按编号签名识别标题。"""
+"""txt conversion: parse directly and detect headings by numbering signature."""
 
 import re
 from pathlib import Path
@@ -8,20 +8,24 @@ from ..core import register
 
 
 def _is_two_char_indent(line: str) -> bool:
-    """当前行行首是否以全角空格缩进空两字（中文首行缩进，>=2 个全角空格）。
+    """Whether the line starts with a two-character indent of full-width spaces
+    (Chinese first-line indent, >=2 full-width spaces).
 
-    仅认全角空格：英文/RFC 文本常用多个半角空格做居中/对齐排版，
-    若按半角宽度判缩进会把上千行排版误判为段首。
+    Only full-width spaces are recognized: English/RFC text commonly uses several
+    half-width spaces for centering/alignment, so treating half-width width as
+    indentation would misclassify thousands of layout lines as paragraph starts.
     """
     leading = line[:len(line) - len(line.lstrip())]
     return leading.count('\u3000') >= 2
 
 
 def _mark_paragraph_starts(lines: list[str]) -> list[tuple[str, bool]]:
-    """标记段首：前一行空行，或当前行行首空两字（全角空格首行缩进）时为段首。
+    """Mark paragraph starts: a line is a start if the previous line is blank, or
+    if the current line is indented by two full-width spaces (first-line indent).
 
-    中文正文常以首行缩进两字标识段落而非空行，两者任一满足即视为段首。
-    返回 [(line, is_start), ...]，空行本身 is_start=False。
+    Chinese body text often marks paragraphs by a two-character first-line indent
+    rather than blank lines; either condition counts as a start.
+    Returns [(line, is_start), ...]; blank lines themselves have is_start=False.
     """
     marked = []
     prev_blank = True
@@ -40,12 +44,13 @@ def _apply_headings_to_text(text: str) -> str:
     """Post-process text to add # heading markers based on document context.
 
     Two-pass: first scan to discover numbering patterns and infer levels,
-    then apply # markers. 仅段首行（空行分隔）参与标题识别，避免正文断行误判。
+    then apply # markers. Only paragraph-start lines (blank-line separated)
+    participate in heading detection, to avoid misclassifying wrapped body lines.
     """
     lines = text.split('\n')
     marked = _mark_paragraph_starts(lines)
 
-    # --- Pass 1: collect heading signatures (仅段首行) ---
+    # --- Pass 1: collect heading signatures (paragraph-start lines only) ---
     paras = []
     for line, is_start in marked:
         if not is_start:
@@ -55,7 +60,7 @@ def _apply_headings_to_text(text: str) -> str:
             continue
         clean = re.sub(r'\*{1,2}', '', stripped).strip()
         sig = _numbering_signature(clean)
-        # 行首空白宽度作为缩进线索，供目录条目层级解析（顶格=0）
+        # Leading whitespace width serves as an indentation hint for TOC entry level resolution (flush-left = 0)
         indent = len(line) - len(line.lstrip())
         paras.append((clean, sig, {'indent': indent}))
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""生成不规范（corner case 倾向）的测试样例到 examples/samples/synthetic/。
+"""Generate non-standard (corner-case leaning) test samples into examples/samples/synthetic/.
 
-刻意构造的 corner case：
-  docx: 无 Heading 样式的手工编号标题、自动编号/项目符号列表、嵌套表格、特殊字符
-  pdf : 双栏、中文标题、编号混用（1)/（一）/第1节）、每页不同页眉
-  xlsx: 合并单元格、公式、前导零、竖线/换行、超长文本
-  txt : 无空行段落、缩进、编号混用
+Deliberately crafted corner cases:
+  docx: hand-numbered headings without Heading styles, auto-numbered/bulleted lists, nested tables, special characters
+  pdf : two columns, Chinese headings, mixed numbering (1)/（一）/第1节), per-page headers
+  xlsx: merged cells, formulas, leading zeros, vertical bars/newlines, very long text
+  txt : paragraphs without blank lines, indentation, mixed numbering
 
-用法:
-  cd <项目根目录>
+Usage:
+  cd <project root>
   .venv/bin/python examples/gen_messy_samples.py
 """
 from pathlib import Path
@@ -20,26 +20,26 @@ def gen_messy_docx(path):
     from docx import Document
 
     doc = Document()
-    # 无 Heading 样式：加粗 + 中文编号，仅靠编号推断识别标题
+    # No Heading style: bold + Chinese numbering, headings are inferred from numbering alone
     p = doc.add_paragraph()
     r = p.add_run("第一章 总则")
     r.bold = True
     doc.add_paragraph("第一条 目的")
     doc.add_paragraph("正文内容，未使用任何内置标题样式。")
 
-    # 自动编号 / 项目符号列表（w:numPr）
+    # Auto-numbered / bulleted lists (w:numPr)
     doc.add_paragraph("列表项一", style="List Number")
     doc.add_paragraph("列表项二", style="List Number")
     doc.add_paragraph("项目符号项", style="List Bullet")
 
-    # 嵌套表格：单元格内再放一个表格
+    # Nested table: another table inside a cell
     outer = doc.add_table(rows=1, cols=2)
     outer.cell(0, 0).text = "外左"
     inner = outer.cell(0, 1).add_table(rows=1, cols=2)
     inner.cell(0, 0).text = "内左"
     inner.cell(0, 1).text = "内右"
 
-    # 特殊字符
+    # Special characters
     doc.add_paragraph("特殊字符 | * ` [ ] < > &")
 
     doc.save(str(path))
@@ -69,13 +69,13 @@ def gen_messy_pdf(path):
 
     for i, chapter in enumerate(chapters):
         page = doc.new_page()
-        # 统一页眉：固定书名 + 页码（跨页数字归一化后应被 page 模式过滤）
+        # Uniform header: fixed book title + page number (should be filtered by the page pattern after cross-page number normalization)
         page.insert_text((72, 40), f"测试文档 · 第 {i + 1} 页",
                          fontname="china-s", fontsize=9)
-        # 标题：离页眉足够远，独立成 block，正常识别
+        # Heading: far enough from the header, forms its own block, recognized normally
         page.insert_text((72, 100), chapter, fontname="china-s", fontsize=14)
 
-        # 前 5 页填满，最后一页结尾留白
+        # Fill the first 5 pages, leave whitespace at the end of the last page
         rows = 5 if i == len(chapters) - 1 else 30
         for r in range(rows):
             y = 130 + r * 20
@@ -105,9 +105,9 @@ def gen_messy_xlsx(path):
     ws["A1"] = "合并表头"
     ws["A2"] = "a|b"
     ws["B2"] = "x\ny"
-    ws["A3"] = "00123"  # 前导零
+    ws["A3"] = "00123"  # Leading zero
     ws["B3"] = "超长文本" * 50
-    ws["A4"] = "=SUM(1,2)"  # 公式
+    ws["A4"] = "=SUM(1,2)"  # Formula
     wb.save(str(path))
 
 
@@ -133,7 +133,7 @@ def main():
     gen_messy_pdf(out / "messy.pdf")
     gen_messy_xlsx(out / "messy.xlsx")
     gen_messy_txt(out / "messy.txt")
-    print("生成完毕 ->", out)
+    print("Generated ->", out)
 
 
 if __name__ == "__main__":

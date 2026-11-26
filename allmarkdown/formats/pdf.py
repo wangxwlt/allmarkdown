@@ -1,9 +1,9 @@
-"""pdf 转换：PyMuPDF 提取文本，按编号签名识别标题，自动过滤页眉/页码。
+"""pdf conversion: extract text via PyMuPDF, recognize headings by numbering signatures, auto-filter headers/page numbers.
 
-支持两种表格来源：
-  - docx/xlsx 原生结构由各自格式处理；
-  - pdf 无原生表格，通过 PyMuPDF find_tables() 做视觉表格检测，
-    检测到的表格以 Markdown 管道格式输出。
+Two table sources are supported:
+  - docx/xlsx native structures are handled by their own format modules;
+  - pdf has no native tables, so visual table detection uses PyMuPDF find_tables(),
+    and detected tables are output in Markdown pipe format.
 """
 
 import re
@@ -19,13 +19,13 @@ from ..core import register
 
 
 def _collect_page_text(page):
-    """一次 get_text('dict') 同时产出三类信息，避免多次重复提取：
-    - line_ids: [(block_no, line_no, 文本)]，用于跨页重复行（水印/页脚）识别；
-    - vertical_ids: {(block_no, line_no)}，竖排/旋转文本行；
-    - spans: [(x0,y0,x1,y1,bold,italic,font,size)]，用于富文本包裹与视觉判定。
+    """Produce three kinds of info from a single get_text('dict') call, avoiding repeated extraction:
+    - line_ids: [(block_no, line_no, text)], for cross-page repeated-line (watermark/footer) recognition;
+    - vertical_ids: {(block_no, line_no)}, vertical/rotated text lines;
+    - spans: [(x0,y0,x1,y1,bold,italic,font,size)], for rich-text wrapping and visual decisions.
 
-    block_no/line_no 与 get_text("words") 的 (w[5], w[6]) 一一对应；font 转小写，
-    size 为 span 字号（pt）。
+    block_no/line_no correspond one-to-one with get_text("words")'s (w[5], w[6]); font is lowercased,
+    size is the span font size (pt).
     """
     d = page.get_text("dict")
     line_ids = []
@@ -56,10 +56,10 @@ def _collect_page_text(page):
 
 
 def _span_at(cx, cy, spans):
-    """返回覆盖点 (cx, cy) 的 span 完整元组，无匹配返回 None。
+    """Return the full tuple of the span covering point (cx, cy); return None if no match.
 
-    原先 _format_words 与 _line_meta 各自按 word 中心点线性扫描 span，
-    此处抽成公共查找，消除两处重复扫描逻辑。
+    Previously _format_words and _line_meta each linearly scanned spans by word center point;
+    this is extracted into a shared lookup to remove the duplicated scanning.
     """
     for span in spans:
         sx0, sy0, sx1, sy1 = span[:4]
@@ -69,12 +69,14 @@ def _span_at(cx, cy, spans):
 
 
 def _format_words_meta(words, spans) -> tuple[str, dict | None]:
-    """一次遍历同时产出（带格式 markdown, 首词视觉元数据），避免重复 span 扫描。
+    """Produce (formatted markdown, first-word visual metadata) in one pass, avoiding repeated span scans.
 
-    按 word 中心点匹配 span 格式，渲染为带 **/* 的 markdown；连续且格式相同的
-    word 合并为一个片段再包裹（**bold text** 而非 **bold** **text**）；格式不同的
-    相邻片段仍用单个空格分隔，因此去包裹后的纯文本与原逐 word 空格拼接一致。
-    元数据取首个匹配到 span 的 word（行内字体通常一致），匹配不到返回 None。
+    Match span formatting by word center point and render markdown with **/*; consecutive words
+    with identical formatting are merged into one fragment before wrapping (**bold text** rather
+    than **bold** **text**); adjacent fragments with different formatting are still separated by a
+    single space, so the unwrapped plain text matches the original per-word space join.
+    Metadata is taken from the first word that matches a span (inline fonts are usually consistent);
+    return None if no span matches.
     """
 
     def _wrap(text, bold, italic):
@@ -95,7 +97,7 @@ def _format_words_meta(words, spans) -> tuple[str, dict | None]:
         span = _span_at(cx, cy, spans)
         fmt = (span[4], span[5]) if span else (False, False)
         if meta is None:
-            # 行首 x 坐标作为缩进线索，供目录条目层级解析（左对齐起点）
+            # The line-start x coordinate serves as an indent hint for TOC entry level parsing (left-aligned origin)
             meta = {'indent': words[0][0]}
             if span is not None:
                 meta.update({
@@ -114,20 +116,21 @@ def _format_words_meta(words, spans) -> tuple[str, dict | None]:
 
 
 def _format_words(words, spans) -> str:
-    """仅返回带格式 markdown（不带元数据），保留原签名供测试/外部调用。"""
+    """Return only the formatted markdown (no metadata), preserving the original signature for tests/external callers."""
     return _format_words_meta(words, spans)[0]
 
 
 def _detect_gutters(words, page_width, bin_width=3.0):
-    """整页「贯穿空白列」检测，返回 gutter 中心 x 坐标列表（升序）。
+    """Detect full-page "through white columns", returning the list of gutter center x coordinates (ascending).
 
-    把 x 轴离散成等宽 bin，统计每个 bin 被多少 word 覆盖（覆盖计数）；
-    覆盖计数远低于峰值（< 峰值 20%）的连续区间视为候选空白列。真 gutter 须
-    左右两侧都有文字覆盖且两侧覆盖宽度相当（均 > 页宽 20%），以此区分
-    页边距（单侧宽）与 tab 对齐/段首缩进（单侧窄），避免把单栏文档误切。
+    Discretize the x-axis into equal-width bins and count how many words cover each bin (coverage count);
+    consecutive regions whose coverage is far below the peak (< 20% of peak) are candidate white columns.
+    A real gutter must have text coverage on both sides with comparable widths (both > 20% of page width),
+    which distinguishes page margins (single wide side) from tab alignment / paragraph indents (single
+    narrow side), avoiding mistakenly splitting a single-column document.
 
-    左右两侧覆盖宽度用「按左右边界预排序 + 二分」计算，避免每个候选列都
-    对全部 word 全量扫描（原先 O(候选列 × words) 降为 O(words·log words)）。
+    Left/right coverage widths are computed via "pre-sorted by left/right boundary + binary search",
+    avoiding a full scan of all words per candidate column (O(candidate × words) reduced to O(words·log words)).
     """
     if not words:
         return []
@@ -143,8 +146,8 @@ def _detect_gutters(words, page_width, bin_width=3.0):
         return []
     thr = mx * 0.2
 
-    # 预排序：left 侧 = 右边界 <= x0 的 word，right 侧 = 左边界 >= x1 的 word。
-    # 配合前缀 min(x0)/后缀 max(x1) 数组，用二分在 O(log n) 内得到两侧覆盖宽度。
+    # Pre-sort: left side = words whose right boundary <= x0, right side = words whose left boundary >= x1.
+    # Combined with prefix min(x0)/suffix max(x1) arrays, binary search yields both side coverage widths in O(log n).
     by_end = sorted(words, key=lambda w: w[2])
     ends = [w[2] for w in by_end]
     left_min_start = []
@@ -184,22 +187,24 @@ def _detect_gutters(words, page_width, bin_width=3.0):
 
 def _rebuild_lines(page, spans, y_threshold=8.0,
                    skip_rects=None, tables=None, skip_line_ids=None) -> list[tuple[str, bool, str, dict | None]]:
-    """按页重建视觉行：先按 y 坐标聚类，再每行内按 x 间距分栏。
+    """Rebuild visual lines per page: cluster by y coordinate first, then split into columns by x gaps within each line.
 
-    替代 PyMuPDF get_text("text") 的拆行，解决「同一视觉行因分散对齐
-    （编号与名称间距大）被拆成多行」的问题，同时兼容双栏文档。
+    Replaces PyMuPDF get_text("text") line splitting, solving "one visual line split into multiple lines
+    due to scattered alignment (large gap between number and title)", and supports two-column documents.
 
-    返回 (行文本, 是否段首, 带格式markdown, 视觉元数据)。段首 = 该视觉行属于
-    某个 block 的首行（line_no 最小），标题识别只发生在段首，避免正文断行
-    开头误判。行文本用于标题识别/页眉过滤，带格式文本仅用于正文输出，
-    视觉元数据（字体/字号/加粗/斜体）用于标题视觉降级判定。
+    Returns (line text, is_para_start, formatted markdown, visual metadata). is_para_start means the visual
+    line is the first line of some block (smallest line_no); heading recognition only happens at paragraph
+    starts, avoiding false detection at body line-break starts. Line text is used for heading recognition/
+    header filtering, formatted text is only used for body output, visual metadata (font/size/bold/italic)
+    is used for heading visual-downgrade decisions.
 
-    skip_rects: 表格区域 bbox 列表，区域内 word 会被剔除（表格由
-        find_tables 单独提取，避免重复输出）。
-    skip_line_ids: 需过滤的 (block_no, line_no) 集合（跨页重复的水印/页脚 line），
-        对应 word 会被剔除，避免竖排/横排水印碎片污染行重建与正文基线统计。
-    tables: (表格顶部 y, 管道格式 md) 列表，按 y 与正文行混排。
-    spans: 本页 span 视觉信息（由 _collect_page_text 一次性产出，避免重复提取）。
+    skip_rects: table-region bbox list; words inside are removed (tables are extracted separately by
+        find_tables, avoiding duplicate output).
+    skip_line_ids: set of (block_no, line_no) to filter (cross-page repeated watermark/footer lines);
+        their words are removed, avoiding vertical/horizontal watermark fragments polluting line rebuild
+        and body baseline statistics.
+    tables: list of (table top y, pipe-format md), interleaved with body lines by y.
+    spans: this page's span visual info (produced once by _collect_page_text, avoiding repeated extraction).
     """
     words = page.get_text("words")
     if skip_rects:
@@ -210,7 +215,7 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
         return []
     gutters = _detect_gutters(words, page.rect.width)
 
-    # 每个 block 的最小 line_no（即该 block 的首行）
+    # The smallest line_no of each block (i.e. that block's first line)
     block_first_line = {}
     for w in words:
         block_no = w[5]
@@ -218,10 +223,10 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
         if block_no not in block_first_line or line_no < block_first_line[block_no]:
             block_first_line[block_no] = line_no
 
-    # 按 (y0, x0) 排序，保证同一行的 word 相邻
+    # Sort by (y0, x0) so words on the same line are adjacent
     words.sort(key=lambda w: (round(w[1], 1), w[0]))
 
-    # 按 y0 聚类成行
+    # Cluster into lines by y0
     ygroups = []
     cur, last_y = [], None
     for w in words:
@@ -235,8 +240,8 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
     if cur:
         ygroups.append(cur)
 
-    # 每行内按贯穿空白列（gutter）分栏，栏内按 x 排序拼接
-    lines = []  # (行顶部 y, 行文本, 是否段首, 带格式markdown, 视觉元数据, 栏索引)
+    # Within each line, split into columns by through-white columns (gutters); join words in x order within a column
+    lines = []  # (line top y, line text, is_para_start, formatted markdown, visual metadata, column index)
     for g in ygroups:
         g.sort(key=lambda w: w[0])
         top_y = g[0][1]
@@ -260,8 +265,9 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
             lines.append((top_y, line, is_para_start, md_line, meta, col_idx))
     for y0, table_md in (tables or []):
         lines.append((y0, "", False, table_md, None, 0))
-    # 双栏文档按「栏优先」排序（跨栏/左栏/右栏），避免左右栏行按 y 交错导致
-    # 左栏标题与右栏正文续行被错误拼接；单栏文档保持纯 y 排序。
+    # Two-column documents sort by "column first" (cross/left/right), avoiding left/right column lines
+    # interleaving by y causing a left-column heading and right-column body continuation to be wrongly joined;
+    # single-column documents keep pure y ordering.
     if gutters:
         lines.sort(key=lambda item: (item[5], item[0]))
     else:
@@ -270,10 +276,11 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
 
 
 def _col_index(c, gutters) -> int:
-    """判断一行 word 属于哪一栏：0=跨栏（横跨 gutter），1=左栏，2=右栏。
+    """Determine which column a line's words belong to: 0=cross-column (spans a gutter), 1=left, 2=right.
 
-    单栏（无 gutter）恒为 0。跨栏行（标题/作者/摘要等横跨整页）判定为
-    行的 x 范围覆盖任一 gutter 中心；否则按行 x 中心落在第一个 gutter 左/右。
+    Single-column (no gutter) is always 0. A cross-column line (title/author/abstract spanning the whole
+    page) is when the line's x range covers any gutter center; otherwise decide by whether the line's
+    x center is left/right of the first gutter.
     """
     if not gutters:
         return 0
@@ -287,7 +294,7 @@ def _col_index(c, gutters) -> int:
 
 
 def _word_in_rects(w, rects) -> bool:
-    """word 中心点是否落在任一矩形（表格区域）内。"""
+    """Whether the word center point falls inside any rectangle (table region)."""
     cx = (w[0] + w[2]) / 2
     cy = (w[1] + w[3]) / 2
     for (x0, y0, x1, y1) in rects:
@@ -297,10 +304,11 @@ def _word_in_rects(w, rects) -> bool:
 
 
 def _cross_page_repeated_line_ids(all_ids, page_count, min_ratio=0.8):
-    """识别跨页重复出现的 line（水印/页脚），返回每页需过滤的 (block_no, line_no) 集合。
+    """Recognize lines repeated across pages (watermark/footer), returning per-page (block_no, line_no) sets to filter.
 
-    信号是「同一条 line 文本在足够多页重复出现」，与文字是否旋转无关，
-    因此横排/竖排水印、页脚都能统一捕获；正常正文不会每页重复同一句话。
+    The signal is "the same line text repeats in enough pages", independent of text rotation, so both
+    horizontal/vertical watermarks and footers are uniformly caught; normal body text would not repeat
+    the same sentence on every page.
     """
     text_pages = defaultdict(set)
     for pno, ids in enumerate(all_ids):
@@ -314,22 +322,23 @@ def _cross_page_repeated_line_ids(all_ids, page_count, min_ratio=0.8):
     return [{(bi, li) for bi, li, txt in ids if txt in repeated} for ids in all_ids]
 
 
-_MARGIN_WINDOW = 6  # 页眉/页脚候选观察窗口：只统计每页最前/最后若干行的文本
+_MARGIN_WINDOW = 6  # header/footer candidate observation window: only count the first/last few lines of each page
 
 
 def _norm_digits(text: str) -> str:
-    """把连续数字替换为 #，用于跨页比较以自动归纳页码格式。"""
+    """Replace consecutive digits with #, for cross-page comparison to auto-derive the page-number format."""
     return re.sub(r"\d+", "#", text)
 
 
 def _collect_margin_patterns(candidate_windows, threshold):
-    """从「每页边缘窗口内的文本」归纳页眉/页脚模式。
+    """Derive header/footer patterns from "per-page edge-window text".
 
-    candidate_windows: 每页一个窗口（该页顶部/底部若干行文本的列表）。
-    归纳两类模式，均要求跨「出现页数」达到 threshold：
-      - fixed: 原始文本在足够多页重复出现（固定文字）；
-      - page : 原始文本不固定、但数字归一化后跨页重复且含 #（页码等）。
-    不依赖行号精确对应，因此兼容奇偶页镜像、页眉行数漂移等布局。
+    candidate_windows: one window per page (a list of that page's top/bottom few line texts).
+    Two pattern kinds are derived, both requiring the cross-"page count" to reach threshold:
+      - fixed: the original text repeats in enough pages (fixed text);
+      - page : the original text varies but, after digit normalization, repeats across pages and contains # (page numbers, etc.).
+    Does not rely on exact line-number correspondence, so it is compatible with odd/even mirroring,
+    header line-count drift, and similar layouts.
     """
     fixed_counter = Counter()
     for win in candidate_windows:
@@ -350,8 +359,9 @@ def _collect_margin_patterns(candidate_windows, threshold):
 
 
 def _detect_margin_lines(lines_by_page, page_count, min_ratio=0.8):
-    """归纳页眉/页脚模式：取每页最前/最后 _MARGIN_WINDOW 行的文本，
-    按跨页出现频率归纳固定文字与页码模式，返回模式列表（供按文本匹配过滤）。
+    """Derive header/footer patterns: take each page's first/last _MARGIN_WINDOW line texts,
+    derive fixed-text and page-number patterns by cross-page frequency, returning a pattern list
+    (for matching/filtering by text).
     """
     threshold = max(2, int(page_count * min_ratio))
     top_windows = [[text for text, _, _, _ in page[:_MARGIN_WINDOW]] for page in lines_by_page]
@@ -369,7 +379,7 @@ def _match_margin_spec(spec, text: str) -> bool:
 
 
 def _is_margin_line(li, plen, text, header_specs, footer_specs) -> bool:
-    """行落在页眉/页脚窗口内 且 文本命中任一归纳模式（与关系）才判定为页眉页脚。"""
+    """A line is header/footer only if it falls in the header/footer window AND its text matches a derived pattern (AND relation)."""
     if li < _MARGIN_WINDOW and any(_match_margin_spec(spec, text) for spec in header_specs):
         return True
     from_bottom = plen - 1 - li
@@ -379,7 +389,7 @@ def _is_margin_line(li, plen, text, header_specs, footer_specs) -> bool:
 
 
 def _rect_overlap_ratio(a, b) -> float:
-    """两个 bbox 的重叠面积 / a 的面积，用于剔除图片文字框。"""
+    """Overlap area of two bboxes / area of a, used to exclude image text boxes."""
     x0 = max(a[0], b[0]); y0 = max(a[1], b[1])
     x1 = min(a[2], b[2]); y1 = min(a[3], b[3])
     area = max(0.0, x1 - x0) * max(0.0, y1 - y0)
@@ -388,17 +398,19 @@ def _rect_overlap_ratio(a, b) -> float:
 
 
 def _detect_tables(page) -> list[tuple[tuple[float, float, float, float], str]]:
-    """视觉表格检测：PyMuPDF find_tables() 定位表格区域并提取行列。
+    """Visual table detection: PyMuPDF find_tables() locates table regions and extracts rows/columns.
 
-    返回 [(bbox, md表格), ...]，bbox 为 (x0, y0, x1, y1)。
-    find_tables 依赖网格线/背景色区分单元格（无边框的视觉表格识别有限，
-    属已知边界）；仅保留「至少 2 行且有非空单元格」的表格，过滤单行碎片
-    与图片文字框；提取出的单元格 str(None) 转空串。
+    Returns [(bbox, md table), ...], where bbox is (x0, y0, x1, y1).
+    find_tables relies on grid lines/background color to distinguish cells (borderless visual tables
+    are only partially recognized, a known limitation); only keep tables with "at least 2 rows and a
+    non-empty cell", filtering single-row fragments and image text boxes; extracted cells with
+    str(None) are converted to empty strings.
     """
     finder = None
-    # 纯文本页预判：矢量图形极少（path≤6 且无矩形）不可能构成表格网格，直接跳过
-    # 昂贵的 find_tables()（其内部对每个字符做矩阵变换，是主要耗时）。
-    # 阈值来自基准文档统计：纯文本页 path≤6 且 rect=0，含表格页 path≥8。
+    # Plain-text-page pre-check: very few vector graphics (path<=6 and no rectangle) cannot form a table grid,
+    # so skip the expensive find_tables() directly (it applies a matrix transform to every character
+    # internally, which is the main cost). The threshold comes from benchmark-document statistics:
+    # plain-text pages have path<=6 and rect=0, table pages have path>=8.
     drawings = page.get_drawings()
     if not (len(drawings) <= 6 and not any(it[0] == "re" for d in drawings for it in d["items"])):
         finder = page.find_tables()
@@ -413,10 +425,10 @@ def _detect_tables(page) -> list[tuple[tuple[float, float, float, float], str]]:
         row_texts = [["" if not isinstance(c, str) else c for c in row] for row in rows]
         if not any(c for row in row_texts for c in row):
             continue
-        # 图片文字框：图片覆盖表格大部分区域时判定为图片而非表格
+        # Image text box: treat as an image (not a table) when the image covers most of the table region
         if any(_rect_overlap_ratio(tb.bbox, r) > 0.1 for r in img_rects):
             continue
-        # 外框型图形：非空行占比过低说明只有框架没有数据
+        # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
         nonempty_rows = sum(1 for row in row_texts if any(c for c in row))
         if nonempty_rows < len(rows) / 2:
             continue
@@ -427,9 +439,9 @@ def _detect_tables(page) -> list[tuple[tuple[float, float, float, float], str]]:
     return tables
 
 
-_SKIP = -1  # 主标题段的层级占位：已作为文档 H1 输出，正文渲染时跳过该段
+_SKIP = -1  # level placeholder for the main-title paragraph: already output as the document H1, so skip it during body rendering
 
-# 论文结构专有词：单独成行即为标题（摘要/致谢/参考文献等），不参与作者行排除
+# Paper-structure-specific words: standing alone on a line they are headings (abstract/acknowledgements/references etc.), not excluded as author lines
 _PAPER_STRUCT_HEADINGS = {
     "abstract", "acknowledgements", "acknowledgment", "acknowledgments",
     "references", "appendix", "contents", "table of contents",
@@ -437,21 +449,22 @@ _PAPER_STRUCT_HEADINGS = {
 
 
 def _pdf_headings(lines, paras, levels, file_path):
-    """识别文档主标题、排除作者行、升级无编号视觉标题。
+    """Recognize the document main title, exclude author lines, and promote unnumbered visual headings.
 
-    论文类 PDF 的标题常与「编号签名」无关，需按视觉特征补充：
-      1. 文档开头连续「加粗 + 字号明显大于正文」的段首行 —— 主标题（H1）；
-      2. 加粗短行且附近存在含 @ 的邮箱行 —— 作者行，不是标题；
-      3. 加粗、字号与顶层编号章节一致、非句子形态的段首行 —— 无编号章节标题。
+    Paper-style PDF headings often have nothing to do with "numbering signatures" and need visual-feature
+    supplements:
+      1. consecutive "bold + font size clearly larger than body" paragraph-start lines at the document head -> main title (H1);
+      2. bold short lines with an @-email line nearby -> author line, not a heading;
+      3. bold, font size matching top-level numbered chapters, non-sentence-form paragraph-start lines -> unnumbered chapter headings.
 
-    返回 (title, new_levels)：
-      title       文档内识别到的主标题文本，无则 None（回退文件名）；
-      new_levels  与 paras 一一对应，主标题段标 _SKIP，无编号章节标对应层级，
-                  其余保持原 levels 值。
+    Returns (title, new_levels):
+      title       the main-title text recognized in the document, or None if absent (fall back to file name);
+      new_levels  one-to-one with paras; the main-title paragraph is marked _SKIP, unnumbered chapters are
+                  marked with the corresponding level, the rest keep their original levels.
     """
     body_font, body_size = _body_baseline(paras)
 
-    # 1. 顶层编号章节（num:0:*）加粗时的字号众数与层级，作为无编号标题的字号参考
+    # 1. Font-size mode and level of bold top-level numbered chapters (num:0:*), used as the size reference for unnumbered headings
     top_size = None
     top_level = None
     top_size_counter = Counter()
@@ -468,8 +481,8 @@ def _pdf_headings(lines, paras, levels, file_path):
     if top_size_counter:
         top_size = top_size_counter.most_common(1)[0][0]
 
-    # 2. 主标题：文档开头第一组连续「加粗 + 字号明显大于正文」的段首行
-    #    先建立段首行(lines 索引) -> paras 索引的映射，便于后续跳过对应段。
+    # 2. Main title: the first consecutive group of "bold + font size clearly larger than body" paragraph-start lines at the document head.
+    #    First build a paragraph-start-line (lines index) -> paras index mapping, to skip the corresponding paragraph later.
     line_para = {}
     para_idx = 0
     for li, (text, is_start, _md, _meta) in enumerate(lines):
@@ -502,7 +515,7 @@ def _pdf_headings(lines, paras, levels, file_path):
         title_para.add(line_para[li])
     title = " ".join(title_parts).strip() if title_parts else None
 
-    # 3. 作者行：加粗短行且附近（前后 2 条段）含 @ 邮箱
+    # 3. Author line: a bold short line with an @ email line nearby (within 2 paragraphs before/after)
     author_para = set()
     n = len(paras)
     for i, (text, sig, meta) in enumerate(paras):
@@ -521,7 +534,7 @@ def _pdf_headings(lines, paras, levels, file_path):
         if any('@' in paras[j][0] for j in range(lo, hi)):
             author_para.add(i)
 
-    # 4. 无编号章节标题升级
+    # 4. Promote unnumbered chapter headings
     new_levels = list(levels)
     if top_level is not None:
         for i, (text, sig, meta) in enumerate(paras):
@@ -538,7 +551,7 @@ def _pdf_headings(lines, paras, levels, file_path):
                 continue
             new_levels[i] = top_level
 
-    # 主标题段标记为跳过（正文渲染时不再输出）
+    # Mark main-title paragraphs to skip (not output again during body rendering)
     for i in title_para:
         new_levels[i] = _SKIP
 
@@ -547,30 +560,31 @@ def _pdf_headings(lines, paras, levels, file_path):
 
 @register(".pdf")
 def convert(file_path: Path, **options) -> str:
-    """用 PyMuPDF 提取 PDF 文本，识别编号标题，输出带 # 的 Markdown。
+    """Extract PDF text via PyMuPDF, recognize numbered headings, output Markdown with #.
 
-    PDF 无自动编号/标题样式，标题靠编号签名（第X章/第X条）识别；
-    按坐标重建视觉行（还原被分散对齐拆开的行），自动归纳页眉/页码固定格式并过滤，
-    扫描件（无文本层）则报错提示需 OCR。
+    PDF has no auto-numbering/heading styles, so headings rely on numbering signatures (第X章/第X条/Article N);
+    rebuild visual lines by coordinates (restoring lines split by scattered alignment), auto-derive
+    header/page-number fixed formats and filter them; scanned files (no text layer) raise an error
+    suggesting OCR.
     """
     try:
         import pymupdf
     except ImportError:
-        raise ImportError("pymupdf 未安装，请执行: pip install pymupdf")
+        raise ImportError("pymupdf is not installed; run: pip install pymupdf")
 
     doc = pymupdf.open(str(file_path))
     try:
         page_count = doc.page_count
-        # 第一遍：一次提取，产出跨页重复行 id、竖排行 id、span 富文本信息
+        # First pass: one extraction produces cross-page repeated-line ids, vertical-line ids, and span rich-text info
         page_data = [_collect_page_text(page) for page in doc]
         all_line_ids = [d[0] for d in page_data]
         skip_ids_by_page = _cross_page_repeated_line_ids(all_line_ids, page_count)
         vertical_ids_by_page = [d[1] for d in page_data]
         spans_by_page = [d[2] for d in page_data]
-        # 第二遍：重建视觉行，剔除跨页重复的水印/页脚 word 与竖排旋转标注
+        # Second pass: rebuild visual lines, removing cross-page repeated watermark/footer words and vertical rotated annotations
         lines_by_page = []
         for pno, page in enumerate(doc):
-            tables = _detect_tables(page)  # [(bbox, md表)]
+            tables = _detect_tables(page)  # [(bbox, md table)]
             rects = [tb for tb, _ in tables]
             table_blocks = [(tb[1], md) for tb, md in tables]
             lines_by_page.append(
@@ -580,11 +594,11 @@ def convert(file_path: Path, **options) -> str:
     finally:
         doc.close()
 
-    # 扫描件检测：几乎无文本层（表格文本计入，避免纯表格 PDF 误判）
+    # Scanned-file detection: almost no text layer (table text is counted, avoiding false positives for pure-table PDFs)
     if sum(len(text or md) for page in lines_by_page for text, _, md, _ in page) < 20:
-        raise RuntimeError(f"{file_path.name} 无文本层（可能是扫描件），需 OCR 处理")
+        raise RuntimeError(f"{file_path.name} has no text layer (possibly a scanned document); OCR is required")
 
-    # 自动归纳页眉/页脚固定格式，按「位置 + 格式」与关系过滤
+    # Auto-derive header/footer fixed formats, filter by "position + format" AND relation
     header_specs, footer_specs = _detect_margin_lines(lines_by_page, page_count)
     lines = []
     for page_lines in lines_by_page:
@@ -594,9 +608,10 @@ def convert(file_path: Path, **options) -> str:
                 continue
             lines.append((text, is_start, md_text, meta))
 
-    # 两遍扫描识别编号标题：先按「段首行 + 后续续行」拼成完整段落，
-    # 让句子形态判断基于完整文本（与 docx/txt 一致），输出仍按行、levels 与段首行一一对应。
-    paras = []  # (完整段落文本, 签名, 视觉元数据)
+    # Two-pass scan to recognize numbered headings: first merge "paragraph-start line + following
+    # continuation lines" into a full paragraph, so sentence-form judgment is based on full text
+    # (consistent with docx/txt); output is still per line, with levels one-to-one with paragraph-start lines.
+    paras = []  # (full paragraph text, signature, visual metadata)
     cur = None
     cur_meta = None
     for text, is_start, _md, meta in lines:

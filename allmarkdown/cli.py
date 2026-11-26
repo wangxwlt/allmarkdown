@@ -1,4 +1,4 @@
-"""allmarkdown 命令行入口。"""
+"""allmarkdown command-line entry point."""
 
 import argparse
 import sys
@@ -10,22 +10,22 @@ from .core import convert_all, convert_to_md
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="allmarkdown",
-        description="将 docx / pdf / xlsx / xls / txt 文件转换为 Markdown",
+        description="Convert docx / pdf / xlsx / xls / txt files to Markdown",
     )
-    parser.add_argument("input", help="输入文件或目录路径")
-    parser.add_argument("-o", "--output-dir", help="输出目录，默认为源文件所在目录")
-    parser.add_argument("--add-toc", action="store_true", help="生成带 GitHub 锚点的目录")
-    parser.add_argument("--keep-original-toc", action="store_true", help="保留 docx 原 Word 自动目录")
+    parser.add_argument("input", help="Input file or directory path")
+    parser.add_argument("-o", "--output-dir", help="Output directory; defaults to the source file's directory")
+    parser.add_argument("--add-toc", action="store_true", help="Generate a table of contents with GitHub anchors")
+    parser.add_argument("--keep-original-toc", action="store_true", help="Keep the original Word auto-generated TOC in docx")
     parser.add_argument(
         "--fill-merged-cells", choices=["none", "h", "v", "both"], default="v",
-        help="合并单元格填充策略: v=垂直填充+水平留空(默认), h=水平填充+垂直留空, both=都填充, none=都留空",
+        help="Merged-cell fill strategy: v=fill vertically + leave horizontal blank (default), h=fill horizontally + leave vertical blank, both=fill all, none=blank all",
     )
-    parser.add_argument("--force", action="store_true", help="强制重新转换，忽略缓存")
+    parser.add_argument("--force", action="store_true", help="Force re-conversion, ignoring the cache")
     args = parser.parse_args(argv)
 
     input_path = Path(args.input)
     if not input_path.exists():
-        parser.error(f"路径不存在: {input_path}")
+        parser.error(f"Path does not exist: {input_path}")
 
     output_dir = Path(args.output_dir) if args.output_dir else None
 
@@ -37,7 +37,7 @@ def main(argv=None) -> int:
             keep_original_toc=args.keep_original_toc,
             fill_merged_cells=args.fill_merged_cells,
         )
-        print(f"已转换: {md_path}")
+        print(f"Converted: {md_path}")
         return 0
 
     results = convert_all(
@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     )
     ok = sum(1 for r in results if not r["error"])
     bad = sum(1 for r in results if r["error"])
-    print(f"转换完成: {ok} 成功, {bad} 失败")
+    print(f"Done: {ok} succeeded, {bad} failed")
     for r in results:
         if r["error"]:
             print(f"  ✗ {r['file_path']}: {r['error']}")

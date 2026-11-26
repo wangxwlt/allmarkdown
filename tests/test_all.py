@@ -1,12 +1,12 @@
-"""allmarkdown 回归测试（pytest）。
+"""allmarkdown regression tests (pytest).
 
-三层覆盖：
-  1. 单元层：common 编号签名 / 标题层级 / 表格转义，pdf 富文本合并
-  2. 生成层：现场生成 docx / xlsx / xls / pdf / txt 最小样例，验证转换输出
-  3. corner case 层：examples 脏样例（不规范文档，corner case 倾向）
+Three layers of coverage:
+  1. Unit layer: common numbering signature / heading levels / table escaping, pdf rich-text merging
+  2. Generation layer: generate minimal docx / xlsx / xls / pdf / txt samples on the fly and verify conversion output
+  3. Corner-case layer: examples dirty samples (non-standard documents, corner-case leaning)
 
-用法：
-  cd <项目根目录>
+Usage:
+  cd <project root>
   pip install -e ".[test]"
   pytest
 """
@@ -30,7 +30,7 @@ def W(x0, y0, x1, y1, text, block=0, line=0, word=0):
 
 
 # --------------------------------------------------------------------------
-# 单元层
+# Unit layer
 # --------------------------------------------------------------------------
 def test_numbering_signature():
     assert _numbering_signature("第一条 总则") == "struct:条"
@@ -97,7 +97,7 @@ def test_format_words():
 
 
 # --------------------------------------------------------------------------
-# 生成层：docx
+# Generation layer: docx
 # --------------------------------------------------------------------------
 def test_docx_rich_text(tmp_path):
     pytest.importorskip("docx")
@@ -215,7 +215,7 @@ def test_docx_merged_cells(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# 生成层：xlsx / xls
+# Generation layer: xlsx / xls
 # --------------------------------------------------------------------------
 def test_xlsx(tmp_path):
     pytest.importorskip("openpyxl")
@@ -262,7 +262,7 @@ def test_xls(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# 生成层：pdf / txt
+# Generation layer: pdf / txt
 # --------------------------------------------------------------------------
 def test_pdf_rich_text(tmp_path):
     pytest.importorskip("pymupdf")
@@ -298,7 +298,7 @@ def test_txt_headings(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# corner case 层：examples 脏样例
+# Corner-case layer: examples dirty samples
 # --------------------------------------------------------------------------
 def test_corner_txt():
     md = convert_text(ROOT / "examples" / "samples" / "synthetic" / "messy.txt")

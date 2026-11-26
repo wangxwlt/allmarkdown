@@ -1,4 +1,4 @@
-"""xlsx 转换：openpyxl 直读，每个 sheet 输出为二级标题 + 表格。"""
+"""xlsx conversion: read directly via openpyxl; each sheet becomes an H2 heading plus a table."""
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ def convert(file_path: Path, **options) -> str:
     try:
         from openpyxl import load_workbook
     except ImportError:
-        raise ImportError("openpyxl 未安装，请执行: pip install openpyxl")
+        raise ImportError("openpyxl is not installed; run: pip install openpyxl")
 
     wb = load_workbook(str(file_path), data_only=True)
     lines = [f"# {file_path.stem}\n"]

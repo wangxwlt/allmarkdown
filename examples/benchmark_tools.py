@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""allmarkdown / markitdown / pandoc / anydoc 横向评测脚本。
+"""Cross-tool benchmark script for allmarkdown / markitdown / pandoc / anydoc.
 
-在 examples/samples/synthetic/ 生成合成样例，连同 examples/samples/real/ 下真实文件，
-依次调用四款工具转换，输出格式支持度矩阵、内容保真分组计数、运行时长与标题/表格识别 P/R/F。
+Generates synthetic samples under examples/samples/synthetic/, and together with real files under
+examples/samples/real/, runs all four tools to convert them, outputting the format-support matrix,
+content-fidelity group counts, runtime, and heading/table recognition P/R/F.
 
-用法:
-  cd <项目根目录>
+Usage:
+  cd <project root>
   .venv/bin/python examples/benchmark_tools.py
 """
 import json
@@ -36,7 +37,7 @@ FORMATS = [
     ("bench_xls", "xls"),
 ]
 
-# 老式二进制 .doc：不生成样本实测，仅按各工具实际能力静态标注支持状态。
+# Legacy binary .doc: no sample is generated for actual testing; support status is statically annotated from each tool's actual capability.
 DOC_SUPPORT = {
     "allmarkdown": False,
     "markitdown": False,
@@ -45,12 +46,12 @@ DOC_SUPPORT = {
 }
 
 def _pipe_ok(md):
-    # 竖线单元格：管道表转义 a\|b，或回退 HTML 表格 <td>a|b</td>，均视为正确
+    # Pipe-cell: escaped as a\|b in pipe tables, or fallback HTML table <td>a|b</td>; both count as correct
     return "a\\|b" in md or "<td>a|b</td>" in md
 
 
 def _newline_ok(md):
-    # 换行单元格：<br> 或 XHTML 的 <br/> / <br /> 均视为正确保留
+    # Newline-cell: <br> or XHTML <br/> / <br /> all count as correctly preserved
     return any(s in md for s in ("<br>", "<br/>", "<br />"))
 
 
@@ -93,12 +94,12 @@ CHECKS = {
     ],
 }
 
-# 内容保真能力分组顺序，用于按组汇总通过/总项数
+# Content-fidelity capability group order, used to summarize passed/total items per group
 GROUP_ORDER = ["标题层级", "行内样式", "表格结构", "链接", "正文保底"]
 
 
 # --------------------------------------------------------------------------
-# 样例生成
+# Sample generation
 # --------------------------------------------------------------------------
 def gen_docx(path):
     from docx import Document
@@ -197,12 +198,12 @@ def gen_xls(path):
     )
     ok, _, _, _, err = _run([BENCH_PYTHON, "-c", code, str(path)], 60)
     if not ok:
-        raise RuntimeError(f"生成 xls 失败: {err}")
+        raise RuntimeError(f"failed to generate xls: {err}")
 
 
 def gen_all():
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
-    # 固定测试用例：文件已存在则复用，避免每次运行覆盖导致用例漂移
+    # Fixed test cases: reuse files if they already exist, avoiding case drift from overwriting on every run
     targets = {
         SAMPLES_DIR / "bench_docx.docx": gen_docx,
         SAMPLES_DIR / "bench_pdf.pdf": gen_pdf,
@@ -216,7 +217,7 @@ def gen_all():
 
 
 # --------------------------------------------------------------------------
-# 工具调用
+# Tool invocation
 # --------------------------------------------------------------------------
 def _run(cmd, timeout):
     t0 = time.perf_counter()
@@ -302,11 +303,11 @@ _SEP_CELL = re.compile(r":?-+:?")
 
 
 def _is_separator_row(ln):
-    """是否 Markdown 表头分隔行（| --- | --- |，可带 : 对齐符）。
+    """Whether the line is a Markdown table separator row (| --- | --- |, optionally with : alignment markers).
 
-    逐 cell 校验：每个非空单元格必须形如 --- / :--- / ---: / :---:。
-    RFC 的 BNF 语法行含引号、ASCII 状态图的纯 |- 连线行中间夹空格，
-    均无法通过逐 cell 匹配，从而只认真正的管道表格。
+    Validate cell by cell: every non-empty cell must look like --- / :--- / ---: / :---:.
+    RFC BNF grammar lines with quotes, and ASCII-state-diagram pure |- connector lines with spaces
+    in between, all fail per-cell matching, so only real pipe tables are recognized.
     """
     s = ln.strip()
     if not (s.startswith("|") and s.endswith("|")):
@@ -316,11 +317,11 @@ def _is_separator_row(ln):
 
 
 def _table_blocks(md):
-    """把连续的管道表行分组为表格区块。
+    """Group consecutive pipe-table rows into table blocks.
 
-    只有「连续行数>=2 且含表头分隔行 | --- |」才算一个区块：真正的
-    Markdown 表格必有分隔行；RFC 等文本里的 BNF 语法 `|` 行（带缩进、
-    无分隔行）不算表格，避免把代码块误检成表块。
+    Only ">=2 consecutive rows with a header separator row | --- |" counts as a block: a real
+    Markdown table must have a separator row; BNF grammar `|` lines in RFC-like text (indented,
+    no separator row) are not tables, avoiding misdetecting code blocks as table blocks.
     """
     blocks, cur = [], []
     for ln in md.splitlines():
@@ -346,10 +347,10 @@ def _metrics(md):
 
 
 def _prf(tp, fp, fn):
-    """由累加的命中(tp)/多余(fp)/漏检(fn) 计算 precision/recall/f1。
+    """Compute precision/recall/f1 from accumulated hit(tp)/extra(fp)/miss(fn).
 
-    fp=多余（无中生有），fn=漏检（该有却没有）。分母为 0 时返回 0，
-    避免无 GT 或零输出的场景除零。
+    fp=extra (false positives), fn=miss (false negatives). Return 0 when a denominator is 0,
+    avoiding division by zero when there is no GT or zero output.
     """
     p = tp / (tp + fp) if (tp + fp) else 0.0
     r = tp / (tp + fn) if (tp + fn) else 0.0
@@ -360,7 +361,7 @@ def _prf(tp, fp, fn):
 def main():
     gen_all()
 
-    # 每次运行生成时间戳子目录，保留历史结果方便对比
+    # Each run generates a timestamped subdirectory to keep historical results for comparison
     run_dir = OUTPUT_DIR / time.strftime("%Y%m%d_%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -373,7 +374,7 @@ def main():
         + list(REAL_DIR.glob("*.xls"))
     )
 
-    # 同 stem 文件（如 messy.docx/pdf/txt/xlsx）用文件名区分，避免结果与输出互相覆盖
+    # Files with the same stem (e.g. messy.docx/pdf/txt/xlsx) are distinguished by file name to avoid result/output overwriting each other
     seen = set()
     uniq = {}
     for f in samples + real_files:
@@ -393,15 +394,15 @@ def main():
                 _save(run_dir, tool, stem, md)
             results[stem][tool] = {"ok": ok, "md": md, "err": err, "time": dt}
 
-    # 格式支持度矩阵（.doc 为静态标注，支持数含 .doc）
+    # Format-support matrix (.doc is a static annotation; the support count includes .doc)
     print("\n" + "=" * 72)
-    print("格式支持度矩阵（.doc 为静态标注，未生成样本实测）")
+    print("Format-support matrix (.doc is a static annotation; no sample was generated for actual testing)")
     print("=" * 72)
     header = (
-        "工具".ljust(12)
+        "Tool".ljust(12)
         + "".join(ext.ljust(8) for _, ext in FORMATS)
         + "doc".ljust(8)
-        + "支持数".ljust(8)
+        + "Supported".ljust(8)
     )
     print(header)
     for tool in TOOLS:
@@ -418,9 +419,9 @@ def main():
         row += f"{sup}/{len(FORMATS) + 1}".ljust(8)
         print(row)
 
-    # 内容保真（按能力分组计数）
+    # Content fidelity (counted by capability group)
     print("\n" + "=" * 72)
-    print("内容保真（按能力分组，N/M=通过项数/可转换格式总项数）")
+    print("Content fidelity (grouped by capability, N/M=passed items / total items of convertible formats)")
     print("=" * 72)
     for group in GROUP_ORDER:
         line = f"  {group}".ljust(10)
@@ -439,16 +440,16 @@ def main():
             line += f"  {tool}= {passed}/{total}"
         print(line)
 
-    # 运行时长对比
+    # Runtime comparison
     print("\n" + "=" * 72)
-    print("运行时长对比（全部样本总耗时）")
+    print("Runtime comparison (total time across all samples)")
     print("=" * 72)
     total_time = {tool: sum(results[stem][tool]["time"] for stem in results) for tool in TOOLS}
     print("  " + "  ".join(f"{tool}= {total_time[tool]:.1f}s" for tool in TOOLS))
 
-    # 表格区块抽查（人工核对是否误检正文）
+    # Table-block spot check (manually verify whether body text is misdetected)
     print("\n" + "=" * 72)
-    print("表格区块抽查（人工核对：每个区块首行，看是否误检正文）")
+    print("Table-block spot check (manual verification: the first line of each block, to see whether body text is misdetected)")
     print("=" * 72)
     for f in real_files:
         stem = uniq[f]
@@ -459,15 +460,15 @@ def main():
             blocks = _table_blocks(r["md"])
             if not blocks:
                 continue
-            print(f"{f.name} [{tool}] 共 {len(blocks)} 个表块")
+            print(f"{f.name} [{tool}] {len(blocks)} table blocks")
             for b in blocks[:3]:
                 print(f"    ▸ {b[0].strip()}"[:120])
             if len(blocks) > 3:
-                print(f"    ... 其余 {len(blocks) - 3} 个略")
+                print(f"    ... remaining {len(blocks) - 3} skipped")
 
-    # 真实样本
+    # Real samples
     print("\n" + "=" * 72)
-    print("真实样本")
+    print("Real samples")
     print("=" * 72)
     for f in real_files:
         stem = uniq[f]
@@ -476,21 +477,21 @@ def main():
             r = results[stem][tool]
             if r["ok"]:
                 n, h, nb, tb = _metrics(r["md"])
-                print(f"  {tool}= ✓ ({r['time']:.1f}s, {n} 字, {h} 标题, {nb} 表块/{tb} 表行)")
+                print(f"  {tool}= ✓ ({r['time']:.1f}s, {n} chars, {h} headings, {nb} table blocks/{tb} table rows)")
             else:
                 print(f"  {tool}= ✗ ({_short(r['err'])})")
 
-    # GroundTruth 对照
+    # GroundTruth comparison
     gt = json.loads(GT_PATH.read_text(encoding="utf-8"))
     gt_files = gt["files"]
 
     print("\n" + "=" * 72)
-    print("GroundTruth 对照（真值直接读原始文档得到，非工具输出）")
+    print("GroundTruth comparison (ground truth is read directly from the original documents, not from tool output)")
     print("=" * 72)
-    print("格式支持 GT: 6 格式（含 .doc 静态标注）均应支持；内容保真 GT: 26 项均应通过（见上方各能力分组 N/M）。")
-    print("表块/标题为数量级对照：命中=min(GT, 工具数)，漏检=max(0, GT-工具数)，多余=max(0, 工具数-GT)。")
+    print("Format-support GT: all 6 formats (including the static .doc annotation) should be supported; content-fidelity GT: all 26 items should pass (see the per-capability-group N/M above).")
+    print("Table-block/heading comparison is by order of magnitude: hit=min(GT, tool count), miss=max(0, GT-tool count), extra=max(0, tool count-GT).")
 
-    # P/R/F1 聚合：标题(h)与表块(t)分开累计 [tp, fp, fn]
+    # P/R/F1 aggregation: headings (h) and table blocks (t) are accumulated separately as [tp, fp, fn]
     agg = {tool: {"h": [0, 0, 0], "t": [0, 0, 0]} for tool in TOOLS}
 
     for f in samples + real_files:
@@ -499,7 +500,7 @@ def main():
         if g is None:
             continue
         gt_t, gt_h = g["tables"], g["headings"]
-        print(f"\n{f.name}  (GT 表格={gt_t}, 标题={gt_h})")
+        print(f"\n{f.name}  (GT tables={gt_t}, headings={gt_h})")
         for tool in TOOLS:
             r = results[stem][tool]
             if not r["ok"]:
@@ -513,8 +514,8 @@ def main():
             miss_h = max(0, gt_h - h)
             extra_h = max(0, h - gt_h)
             print(
-                f"  {tool}= 表块 {nb} (命中 {hit_t}/漏检 {miss_t}/多余 {extra_t}) | "
-                f"标题 {h} (命中 {hit_h}/漏检 {miss_h}/多余 {extra_h})"
+                f"  {tool}= table blocks {nb} (hit {hit_t}/miss {miss_t}/extra {extra_t}) | "
+                f"headings {h} (hit {hit_h}/miss {miss_h}/extra {extra_h})"
             )
             agg[tool]["t"][0] += hit_t
             agg[tool]["t"][1] += extra_t
@@ -523,9 +524,9 @@ def main():
             agg[tool]["h"][1] += extra_h
             agg[tool]["h"][2] += miss_h
 
-    # 标题识别 / 表格识别 P/R/F（命中=TP，多余=FP，漏检=FN）
+    # Heading / table recognition P/R/F (hit=TP, extra=FP, miss=FN)
     print("\n" + "=" * 72)
-    print("标题识别 / 表格识别 P/R/F（命中=TP，多余=FP，漏检=FN）")
+    print("Heading / table recognition P/R/F (hit=TP, extra=FP, miss=FN)")
     print("=" * 72)
     for tool in TOOLS:
         tp_h, fp_h, fn_h = agg[tool]["h"]
@@ -533,10 +534,10 @@ def main():
         p_h, r_h, f_h = _prf(tp_h, fp_h, fn_h)
         p_t, r_t, f_t = _prf(tp_t, fp_t, fn_t)
         print(
-            f"  {tool}: 标题 P={p_h:.2f}/R={r_h:.2f}/F1={f_h:.2f} "
-            f"| 表块 P={p_t:.2f}/R={r_t:.2f}/F1={f_t:.2f}"
+            f"  {tool}: headings P={p_h:.2f}/R={r_h:.2f}/F1={f_h:.2f} "
+            f"| table blocks P={p_t:.2f}/R={r_t:.2f}/F1={f_t:.2f}"
         )
-    print("\n输出已保存到: " + str(run_dir))
+    print("\nOutput saved to: " + str(run_dir))
 
 
 if __name__ == "__main__":

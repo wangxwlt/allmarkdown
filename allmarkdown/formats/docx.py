@@ -1,4 +1,4 @@
-"""docx 转换：python-docx 纯 Python 解析，保留标题层级、自动编号与表格。"""
+"""docx conversion: pure-Python parsing via python-docx, preserving heading levels, auto-numbering and tables."""
 
 import re
 from pathlib import Path
@@ -11,7 +11,7 @@ from ..core import register
 
 
 def _to_letters(n: int, upper: bool) -> str:
-    """1->a/A, 26->z/Z, 27->aa/AA，用于 Word 字母编号格式。"""
+    """1->a/A, 26->z/Z, 27->aa/AA, for Word letter numbering formats."""
     result = ""
     while n > 0:
         n, rem = divmod(n - 1, 26)
@@ -20,7 +20,7 @@ def _to_letters(n: int, upper: bool) -> str:
 
 
 def _to_roman(n: int) -> str:
-    """1->I, 4->IV, 9->IX, 40->XL，用于 Word 罗马数字编号格式。"""
+    """1->I, 4->IV, 9->IX, 40->XL, for Word Roman-numeral numbering formats."""
     vals = [
         (1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'),
         (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'),
@@ -35,7 +35,7 @@ def _to_roman(n: int) -> str:
 
 
 def _to_chinese(n: int) -> str:
-    """1->一, 10->十, 11->十一, 100->一百，用于 Word 中文编号格式。"""
+    """1->一, 10->十, 11->十一, 100->一百, for Word Chinese numbering formats."""
     digits = "零一二三四五六七八九"
     if n <= 0:
         return str(n)
@@ -49,7 +49,7 @@ def _to_chinese(n: int) -> str:
 
 
 def _fmt_number(num_fmt: str, n: int) -> str:
-    """按 Word numFmt 格式化编号计数器值。"""
+    """Format a numbering counter value according to Word numFmt."""
     if num_fmt == "lowerLetter":
         return _to_letters(n, upper=False)
     if num_fmt == "upperLetter":
@@ -64,10 +64,11 @@ def _fmt_number(num_fmt: str, n: int) -> str:
 
 
 def _get_num_info(para):
-    """返回段落的 (num_id, ilvl)。段落直接 numPr 优先，其次沿样式链查找。
+    """Return the paragraph's (num_id, ilvl). A direct paragraph numPr wins, otherwise search up the style chain.
 
-    Word 的「编号/项目符号」按钮生成的列表，编号定义通常存在样式（如
-    ListNumber/ListBullet）的 w:pPr/w:numPr 里，段落本身没有直接 numPr。
+    For lists created by Word's "Numbering/Bullets" button, the numbering definition is usually
+    stored in the style (e.g. ListNumber/ListBullet) under w:pPr/w:numPr, while the paragraph
+    itself has no direct numPr.
     """
     from docx.oxml.ns import qn
 
@@ -93,7 +94,7 @@ def _get_num_info(para):
 
 
 def _tc_text(tc) -> str:
-    """递归提取单元格文本，嵌套表格逐行展平为「列1 / 列2」。"""
+    """Recursively extract cell text; nested tables are flattened row by row as "col1 / col2"."""
     from docx.oxml.ns import qn
 
     lines = []
@@ -114,7 +115,7 @@ def _tc_text(tc) -> str:
 
 
 def _extract_textbox_text(para) -> str:
-    """提取段落内文本框（w:txbxContent）中的文本，多个段落用换行连接。"""
+    """Extract text from text boxes (w:txbxContent) inside the paragraph, joining multiple paragraphs with newlines."""
     from docx.oxml.ns import qn
 
     texts = []
@@ -127,10 +128,11 @@ def _extract_textbox_text(para) -> str:
 
 
 def _format_run(r_el, para) -> str:
-    """从 w:r 元素生成带加粗/斜体/代码格式的文本。
+    """Generate bold/italic/code-formatted text from a w:r element.
 
-    加粗/斜体按 run 的 w:b/w:i 判断（True 才包裹）；行内代码按字符样式
-    VerbatimChar 识别（与 pandoc 一致，不识别等宽字体，等宽字体非可靠标记）。
+    Bold/italic are decided by the run's w:b/w:i (wrapped only when True); inline code is
+    recognized by the VerbatimChar character style (same as pandoc; monospace font is not
+    used as it is not a reliable marker).
     """
     from docx.oxml.ns import qn
     from docx.text.run import Run
@@ -162,10 +164,10 @@ def _format_run(r_el, para) -> str:
 
 
 def _hyperlink_to_md(child, para) -> str:
-    """把 w:hyperlink 渲染为 [文字](url)。
+    """Render a w:hyperlink as [text](url).
 
-    外部链接（is_external=True）保留 URL；内部锚点或关系缺失时回退纯文本，
-    避免产出无法跳转的链接或因损坏关系崩溃。
+    External links (is_external=True) keep the URL; internal anchors or missing relationships
+    fall back to plain text, avoiding unjumpable links or crashes from broken relationships.
     """
     from docx.oxml.ns import qn
 
@@ -185,10 +187,10 @@ def _hyperlink_to_md(child, para) -> str:
 
 
 def _runs_to_md(para) -> str:
-    """遍历段落 run（含超链接内 run）按文档顺序拼接带格式文本。
+    """Concatenate formatted text from a paragraph's runs (including runs inside hyperlinks) in document order.
 
-    python-docx 的 para.runs 不含 w:hyperlink 内的 run，但 para.text 又包含其文字，
-    故此处显式遍历直接子元素，保证超链接文字不丢失。
+    python-docx's para.runs excludes runs inside w:hyperlink, but para.text includes their text,
+    so we explicitly iterate direct children here to avoid losing hyperlink text.
     """
     from docx.oxml.ns import qn
 
@@ -202,11 +204,11 @@ def _runs_to_md(para) -> str:
 
 
 def _row_texts(row, fill_h: bool, fill_v: bool) -> list[str]:
-    """提取一行单元格文本，按合并策略填充。
+    """Extract one row's cell texts, filled according to the merge strategy.
 
-    - fill_h: 水平合并(gridSpan)是否每列重复填充；False 时首列显示、其余留空
-    - fill_v: 垂直合并(vMerge)续行是否重复填充上方内容；False 时续行留空
-    始终补齐行首/行尾缺列(grid_before/grid_after)，保证每行列数一致。
+    - fill_h: whether a horizontal merge (gridSpan) repeats the value in each column; when False the first column shows it and the rest stay blank
+    - fill_v: whether a vertical-merge (vMerge) continuation row repeats the content above; when False the continuation stays blank
+    Always pad missing leading/trailing columns (grid_before/grid_after) so every row has the same column count.
     """
     texts = [""] * row._tr.grid_before
     for tc in row._tr.tc_lst:
@@ -228,11 +230,11 @@ def _row_texts(row, fill_h: bool, fill_v: bool) -> list[str]:
 
 
 def _paragraph_has_toc_field(para) -> tuple[bool, bool, bool]:
-    """检测段落是否属于 Word 自动目录域，返回 (has_begin, has_simple, has_end)。
+    """Detect whether the paragraph belongs to a Word auto-TOC field; returns (has_begin, has_simple, has_end).
 
-    - has_begin: 含 w:instrText 且指令为 TOC，即跨段落 complex field 的起始；
-    - has_simple: 含 w:fldSimple 且指令为 TOC，单段落简单域（目录内容仅在本段内）；
-    - has_end: 含 w:fldChar 的 end 标记，即 complex field 结束。
+    - has_begin: contains w:instrText whose instruction is TOC, i.e. the start of a cross-paragraph complex field;
+    - has_simple: contains w:fldSimple whose instruction is TOC, a single-paragraph simple field (TOC content only within this paragraph);
+    - has_end: contains a w:fldChar end marker, i.e. the end of the complex field.
     """
     from docx.oxml.ns import qn
 
@@ -252,15 +254,15 @@ def _paragraph_has_toc_field(para) -> tuple[bool, bool, bool]:
     return has_begin, has_simple, has_end
 
 
-# Word 自动目录条目样式：TOC1/TOC2/TOC3...（可能带空格），层级即样式编号
+# Word auto-TOC entry styles: TOC1/TOC2/TOC3... (may contain spaces); the level is the style number
 _TOC_STYLE_RE = re.compile(r'^TOC\s*(\d+)$', re.IGNORECASE)
 
 
 def _parse_toc_field_entries(blocks):
-    """从 Word 自动目录域段落解析目录条目，返回 [(归一化标题, level), ...]。
+    """Parse TOC entries from Word auto-TOC field paragraphs; returns [(normalized title, level), ...].
 
-    层级来自 TOC n 样式（TOC1=一级=1，TOC2=二级=2...），与 _build_heading_levels
-    的 1-based 层级对齐；无 TOC 样式的条目按一级处理。
+    The level comes from the TOC n style (TOC1=level 1, TOC2=level 2...), aligned with the
+    1-based levels of _build_heading_levels; entries without a TOC style are treated as level 1.
     """
     entries = []
     for kind, block, is_toc in blocks:
@@ -281,10 +283,11 @@ def _parse_toc_field_entries(blocks):
 
 
 def _para_visual_meta(para) -> dict:
-    """提取段落主要视觉特征（样式/字体/字号/加粗/斜体），用于标题视觉降级判定。
+    """Extract the paragraph's main visual traits (style/font/size/bold/italic) for heading visual-downgrade decisions.
 
-    优先取 run 级属性（首个非空 run 的值），run 级缺失时回退段落样式级；
-    字号统一转为 pt 浮点数，字体保留原名（归一化在 common 层完成）。
+    Run-level attributes take priority (taken from the first non-empty run); when missing, fall
+    back to the paragraph style level; font size is converted to a pt float, font keeps its
+    original name (normalization happens in the common layer).
     """
     font = size = None
     bold = italic = None
@@ -322,11 +325,12 @@ def _para_visual_meta(para) -> dict:
 
 
 def _heading_level(style) -> int | None:
-    """从段落样式推断标题层级（1-based：Heading 1=1、Heading 2=2...），非标题返回 None。
+    """Infer the heading level from a paragraph style (1-based: Heading 1=1, Heading 2=2...); return None for non-headings.
 
-    依据显示名 style.name 而非 style_id：第三方工具生成的 docx 会把内置样式的
-    style_id 重写为短 ID（如 '1'/'2'），但 name 保持 'Heading 1'/'heading 1'。
-    输出时 +1 得 H2/H3，与手动编号推断、txt/pdf 的正文标题层级对齐。
+    Use the display name style.name rather than style_id: docx produced by third-party tools may
+    rewrite the built-in style's style_id to a short ID (e.g. '1'/'2'), but the name stays
+    'Heading 1'/'heading 1'. The output adds 1 to get H2/H3, aligned with manual-numbering
+    inference and the body-heading levels of txt/pdf.
     """
     if style is None:
         return None
@@ -339,10 +343,10 @@ def _heading_level(style) -> int | None:
 
 @register(".docx")
 def convert(file_path: Path, **options) -> str:
-    """纯 python-docx 解析 docx，保留标题层级、自动编号与表格，按文档顺序输出。
+    """Parse a docx via python-docx, preserving heading levels, auto-numbering and tables, output in document order.
 
-    keep_original_toc=False 时检测并跳过 Word 自动目录域（instrText/fldSimple 含 TOC，
-    自 begin 至 fldChar end 之间的显示内容）。
+    When keep_original_toc=False, detect and skip the Word auto-TOC field (instrText/fldSimple
+    containing TOC, from begin to fldChar end).
     """
     keep_original_toc = options.get("keep_original_toc", False)
     fill_merged = options.get("fill_merged_cells", "v")
@@ -354,18 +358,18 @@ def convert(file_path: Path, **options) -> str:
         from docx.table import Table
         from docx.text.paragraph import Paragraph
     except ImportError:
-        raise ImportError("python-docx 未安装，请执行: pip install python-docx")
+        raise ImportError("python-docx is not installed; run: pip install python-docx")
 
     doc = Document(str(file_path))
     body = doc.element.body
 
-    # 解析 numbering.xml：numId -> abstractNumId；abstractNumId -> {ilvl: (lvlText, start, numFmt)}
+    # Parse numbering.xml: numId -> abstractNumId; abstractNumId -> {ilvl: (lvlText, start, numFmt)}
     num_to_abstract = {}
     abstract_lvls = {}
     try:
         numbering_part = doc.part.numbering_part
     except NotImplementedError:
-        # 无自动编号的文档（如纯表单）缺少 numbering.xml，python-docx 会尝试新建并抛 NotImplementedError
+        # Documents without auto-numbering (e.g. pure forms) lack numbering.xml; python-docx would try to create one and raise NotImplementedError
         numbering_part = None
     if numbering_part is not None:
         for num in numbering_part.element.findall(qn('w:num')):
@@ -388,8 +392,8 @@ def convert(file_path: Path, **options) -> str:
                 )
             abstract_lvls[abstract_id] = lvls
 
-    # 按 body 顺序收集段落与表格（忽略 sectPr 等其它元素），
-    # 同时用状态机检测 Word 自动目录域：instrText 含 TOC 起，至 fldChar end 止。
+    # Collect paragraphs and tables in body order (ignoring sectPr and other elements),
+    # while a state machine detects the Word auto-TOC field: starts at instrText containing TOC, ends at fldChar end.
     blocks = []
     in_toc = False
     for child in body.iterchildren():
@@ -409,7 +413,7 @@ def convert(file_path: Path, **options) -> str:
         elif child.tag == qn('w:tbl'):
             blocks.append(("table", Table(child, doc), in_toc))
 
-    # 第一遍：收集手动编号签名（自动编号段落与 Heading 样式段落不参与签名推断）
+    # First pass: collect manual-numbering signatures (auto-numbered and Heading-styled paragraphs are excluded from signature inference)
     paras = []
     for kind, block, is_toc in blocks:
         if kind != "para" or is_toc:
@@ -430,9 +434,9 @@ def convert(file_path: Path, **options) -> str:
     toc_entries = _parse_toc_field_entries(blocks)
     levels = _build_heading_levels(paras, toc_entries=toc_entries)
 
-    # 第二遍：按顺序输出
+    # Second pass: output in order
     counters = {}
-    # 文档标题：第一个非空 Title 样式段落，否则回退到文件名
+    # Document title: the first non-empty Title-styled paragraph, otherwise fall back to the file name
     doc_title_block = None
     for _kind, _block, _is_toc in blocks:
         if _kind != "para" or _is_toc:
@@ -459,7 +463,7 @@ def convert(file_path: Path, **options) -> str:
         para = block
         text = para.text.strip()
 
-        # 计算自动编号文字（numbering.xml 中定义的 lvlText + 计数器）
+        # Compute the auto-numbering text (lvlText defined in numbering.xml + counter)
         num_text = ""
         num_id, ilvl = _get_num_info(para)
         if num_id is not None:
@@ -490,10 +494,10 @@ def convert(file_path: Path, **options) -> str:
             elif parts:
                 num_text = ".".join(parts) + "."
 
-        # 标题层级：优先 Word 原生 Heading 样式，其次手动编号签名推断
+        # Heading level: prefer the native Word Heading style, then manual-numbering signature inference
         level = _heading_level(para.style)
 
-        # 标题保持纯文本，正文/列表应用加粗/斜体/代码格式
+        # Headings keep plain text; body/list text applies bold/italic/code formatting
         body_text = text if level is not None else _runs_to_md(para).strip()
 
         if num_text:
@@ -513,7 +517,7 @@ def convert(file_path: Path, **options) -> str:
         if level is not None:
             out.append(f"{'#' * (level + 1)} {full}")
         else:
-            # 仅手动编号段落（numPr 为空）参与 levels 索引映射，与第一遍收集条件对齐
+            # Only manual-numbered paragraphs (empty numPr) participate in the levels index mapping, matching the first-pass collection condition
             if num_id is None:
                 lvl = levels[idx]
                 idx += 1

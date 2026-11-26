@@ -1,4 +1,4 @@
-"""xls 转换：xlrd 直读。"""
+"""xls conversion: read directly via xlrd."""
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ def convert(file_path: Path, **options) -> str:
     try:
         import xlrd
     except ImportError:
-        raise ImportError("xlrd 未安装，请执行: pip install xlrd")
+        raise ImportError("xlrd is not installed; run: pip install xlrd")
 
     wb = xlrd.open_workbook(str(file_path))
     lines = [f"# {file_path.stem}\n"]
