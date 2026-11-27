@@ -10,6 +10,23 @@ A command-line tool and Python library that converts `docx` / `pdf` / `xlsx` / `
 
 Deeply optimized for Chinese documents: automatically recognizes numbering such as 「第X条 / 第一章 / 1.1」 and restores them as Markdown heading levels, escapes table pipes and line breaks correctly, and faithfully reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
 
+## Why allmarkdown
+
+On 24 documents (9 synthetic + 15 real) compared with markitdown / pandoc / anydoc:
+
+| Metric | allmarkdown | markitdown | pandoc | anydoc |
+| --- | --- | --- | --- | --- |
+| Heading F1 | **0.92** | 0.05 | 0.07 | 0.48 |
+| Heading recall | **1.00** | 0.02 | 0.03 | 0.80 |
+| Table F1 | **0.79** | 0.19 | 0.67 | 0.43 |
+| Content fidelity | **26/26** | 14/26 | 15/19 | 17/23 |
+
+allmarkdown is the only tool that fully reproduces heading levels, inline styles, table structure, and links, and it recognizes every heading (zero misses).
+
+> Content-fidelity totals use different denominators per tool: pandoc (no pdf/xls) and anydoc (no txt) are scored only on the formats they can convert. The benchmark is written by the allmarkdown developers and favors allmarkdown; treat it as a reproducible reference, not a neutral third-party evaluation.
+
+See the full report (format support matrix, per-sample metrics, runtime) in [docs/benchmark.md](https://github.com/wangxwlt/allmarkdown/blob/main/docs/benchmark.md).
+
 ## Background
 
 Large language models (LLMs) process input more efficiently when it is in Markdown, and heading levels are among the most important information in a structured document—they enable document chunking and precise information extraction. However, existing document-to-Markdown tools generally cannot recognize and preserve heading levels well, which motivated the development of allmarkdown.
@@ -117,10 +134,6 @@ for r in results:
 | `progress_callback` | Progress callback with signature `(msg, current, total)` |
 
 Where `error` being `None` means the conversion succeeded.
-
-## Benchmark
-
-For a full comparison with markitdown / pandoc / anydoc (format support, quality checkpoints, real-sample metrics), see [docs/benchmark.md](https://github.com/wangxwlt/allmarkdown/blob/main/docs/benchmark.md).
 
 ## License
 

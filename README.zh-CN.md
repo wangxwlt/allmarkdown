@@ -10,6 +10,23 @@
 
 针对中文文档做了深度优化：自动识别「第X条 / 第一章 / 1.1」等编号并还原为 Markdown 标题层级，表格竖线与换行自动转义，PDF 粗体/斜体/粗斜体忠实还原为 `**` / `*` / `***`。
 
+## 为什么选择 allmarkdown
+
+在 24 份文档（9 份合成样本 + 15 份真实样本）上，与 markitdown / pandoc / anydoc 对比：
+
+| 指标 | allmarkdown | markitdown | pandoc | anydoc |
+| --- | --- | --- | --- | --- |
+| 标题识别 F1 | **0.92** | 0.05 | 0.07 | 0.48 |
+| 标题召回率 | **1.00** | 0.02 | 0.03 | 0.80 |
+| 表格识别 F1 | **0.79** | 0.19 | 0.67 | 0.43 |
+| 内容保真度 | **26/26** | 14/26 | 15/19 | 17/23 |
+
+allmarkdown 是唯一完整复现标题层级、行内样式、表格结构与链接的工具，且标题零漏识别。
+
+> 内容保真度的分母因工具而异：pandoc（不支持 pdf/xls）与 anydoc（不支持 txt）仅在其可转换的格式上计分。该评测由 allmarkdown 开发者撰写、偏向 allmarkdown，请将其视为可复现的参考，而非中立的第三方评测。
+
+完整报告（格式支持矩阵、逐样本指标、运行耗时）见 [docs/benchmark.zh-CN.md](docs/benchmark.zh-CN.md)。
+
 ## 背景
 
 大语言模型（LLM）以 Markdown 为输入时处理更高效，而标题层级是结构化文档最重要的信息之一——可以据此进行文档切分与信息精确提取。但现有文档转 Markdown 工具普遍无法很好地识别并保留标题层级，因此开发了 allmarkdown。
@@ -117,10 +134,6 @@ for r in results:
 | `progress_callback` | 进度回调，签名为 `(msg, current, total)` |
 
 其中 `error` 为 `None` 表示转换成功。
-
-## 横向评测
-
-与 markitdown / pandoc / anydoc 的完整对比（格式支持、质量检查点、真实样本指标）见 [docs/benchmark.zh-CN.md](docs/benchmark.zh-CN.md)。
 
 ## 许可证
 
