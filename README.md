@@ -1,6 +1,10 @@
 # allmarkdown
 
-> [中文版点击这里](README.zh-CN.md)
+[![CI](https://github.com/wangxwlt/allmarkdown/actions/workflows/test.yml/badge.svg)](https://github.com/wangxwlt/allmarkdown/actions/workflows/test.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+
+> [中文版点击这里](https://github.com/wangxwlt/allmarkdown/blob/main/README.zh-CN.md)
 
 A command-line tool and Python library that converts `docx` / `pdf` / `xlsx` / `xls` / `txt` files to Markdown in one step.
 
@@ -116,8 +120,8 @@ Where `error` being `None` means the conversion succeeded.
 
 ## Benchmark
 
-For a full comparison with markitdown / pandoc / anydoc (format support, quality checkpoints, real-sample metrics), see [docs/benchmark.md](docs/benchmark.md).
+For a full comparison with markitdown / pandoc / anydoc (format support, quality checkpoints, real-sample metrics), see [docs/benchmark.md](https://github.com/wangxwlt/allmarkdown/blob/main/docs/benchmark.md).
 
 ## License
 
-[AGPL-3.0](LICENSE). Free for personal use; commercial use or distribution of derivative works must also be open-sourced under AGPL-3.0.
+[AGPL-3.0](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE). Free for personal use; commercial use or distribution of derivative works must also be open-sourced under AGPL-3.0.

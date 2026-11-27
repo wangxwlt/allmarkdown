@@ -390,8 +390,10 @@ def _is_margin_line(li, plen, text, header_specs, footer_specs) -> bool:
 
 def _rect_overlap_ratio(a, b) -> float:
     """Overlap area of two bboxes / area of a, used to exclude image text boxes."""
-    x0 = max(a[0], b[0]); y0 = max(a[1], b[1])
-    x1 = min(a[2], b[2]); y1 = min(a[3], b[3])
+    x0 = max(a[0], b[0])
+    y0 = max(a[1], b[1])
+    x1 = min(a[2], b[2])
+    y1 = min(a[3], b[3])
     area = max(0.0, x1 - x0) * max(0.0, y1 - y0)
     total = abs((a[2] - a[0]) * (a[3] - a[1]))
     return area / total if total else 0.0
@@ -462,24 +464,17 @@ def _pdf_headings(lines, paras, levels, file_path):
       new_levels  one-to-one with paras; the main-title paragraph is marked _SKIP, unnumbered chapters are
                   marked with the corresponding level, the rest keep their original levels.
     """
-    body_font, body_size = _body_baseline(paras)
+    _, body_size = _body_baseline(paras)
 
-    # 1. Font-size mode and level of bold top-level numbered chapters (num:0:*), used as the size reference for unnumbered headings
-    top_size = None
+    # 1. Level of bold top-level numbered chapters (num:0:*), used as the level for unnumbered headings
     top_level = None
-    top_size_counter = Counter()
     for (_text, sig, meta), lv in zip(paras, levels):
         if lv is None or not sig or not sig.startswith('num:0:'):
             continue
         if not isinstance(meta, dict) or not meta.get('bold'):
             continue
-        s = meta.get('size')
-        if s:
-            top_size_counter[round(s, 1)] += 1
         if top_level is None:
             top_level = lv
-    if top_size_counter:
-        top_size = top_size_counter.most_common(1)[0][0]
 
     # 2. Main title: the first consecutive group of "bold + font size clearly larger than body" paragraph-start lines at the document head.
     #    First build a paragraph-start-line (lines index) -> paras index mapping, to skip the corresponding paragraph later.

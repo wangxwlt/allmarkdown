@@ -279,7 +279,7 @@ def test_pdf_rich_text(tmp_path):
     doc.close()
 
     md = convert_text(pdf)
-    lines = [l.strip() for l in md.splitlines() if l.strip()]
+    lines = [line.strip() for line in md.splitlines() if line.strip()]
     assert "Normal text here" in lines
     assert "**This is bold text**" in lines
     assert "*This is italic text*" in lines

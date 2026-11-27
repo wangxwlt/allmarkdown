@@ -22,3 +22,4 @@ examples/samples/real/*
 # 横向评测输出（本地生成）
 examples/benchmark_output/
 allmarkdown.code-workspace
+docs/RELEASE_SOP.md
