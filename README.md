@@ -41,7 +41,11 @@ allmarkdown extracts headings on the principle of "prefer false positives over m
 - PDF rich text: bold / italic / bold-italic, two-column layout, header filtering
 - Concise CLI and programmable API
 
-> **Current focus**: allmarkdown currently focuses on heading-level inference; special formats such as code blocks, math formulas, and block quotes are not yet handled with dedicated logic and will be optimized in future releases.
+## Current scope
+
+- **Target**: the first release targets ordinary documents, with dedicated optimization for heading-level inference.
+- **Not yet covered**: special formats such as images, code blocks, math formulas, and block quotes are not handled with dedicated logic, and OCR is not supported yet. These will be improved based on feedback in future releases.
+- **Testing & feedback**: allmarkdown has been tested on hundreds of files, but real-world documents vary far beyond that coverage. Bug reports and feedback are very welcome and will drive future improvements.
 
 ## Supported formats
 
