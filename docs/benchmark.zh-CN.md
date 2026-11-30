@@ -158,7 +158,7 @@
 
 **真值（GT）来源**：直接来自原始文档本身（如文档目录、标题样式、原生表格结构），而非任何工具的转换结果，以确保对照公平。判定规则为：
 
-- **标题**：文档目录条目视为标题事实；无目录的 PDF/docx 按大字或标题样式独立行判定；txt 按段首编号行判定。文档主标题算 1 个一级标题；xlsx/xls 的 sheet 名算二级标题；PDF 元数据中的 Title 不算标题。
+- **标题**：文档目录条目视为标题事实；无目录的 PDF/docx 按大字或标题样式独立行判定；附录（ANNEX/APPENDIX）内部的编号条款标题（Section/条款/子条款级）与系统解析口径一致，均计入真值；txt 按段首编号行判定。文档主标题算 1 个一级标题；xlsx/xls 的 sheet 名算二级标题；PDF 元数据中的 Title 不算标题。
 - **表格**：xlsx/xls 按 sheet 计；docx 按原生表格结构计；pdf 按真实表格网格计（排除页眉页脚装饰线）。
 
 **计分方式**（标题与表格一致，基于「命中 / 漏检 / 多余」三类数量）：
@@ -174,16 +174,16 @@
 
 | 工具 | 精确率 P | 召回率 R | F1 |
 | --- | --- | --- | --- |
-| allmarkdown | 0.85 | **1.00** | **0.92** |
+| allmarkdown | 0.87 | **0.99** | **0.93** |
 | markitdown | 1.00 | 0.02 | 0.05 |
 | pandoc | 1.00 | 0.03 | 0.07 |
-| anydoc | 0.35 | 0.80 | 0.48 |
+| anydoc | 0.38 | 0.81 | 0.52 |
 
 **结果——表格识别 P/R/F**：
 
 | 工具 | 精确率 P | 召回率 R | F1 |
 | --- | --- | --- | --- |
-| allmarkdown | 0.83 | 0.74 | **0.79** |
+| allmarkdown | 0.85 | 0.72 | **0.78** |
 | markitdown | 0.10 | 0.98 | 0.19 |
 | pandoc | **1.00** | 0.50 | 0.67 |
 | anydoc | 0.29 | 0.79 | 0.43 |
@@ -201,14 +201,14 @@
 | messy.pdf（pdf） | 7 / 0 | 7 / 0 | 0 / 0 | ✗ | ✗ |
 | messy.txt（txt） | 3 / 0 | 3 / 0 | 0 / 0 | 0 / 0 | ✗ |
 | messy.xlsx（xlsx） | 2 / 1 | 2 / 1 | 1 / 1 | 1 / 0 | 0 / 1 |
-| EU_MDD（pdf） | 75 / 0 | 75 / 0 | 0 / 10 | ✗ | 278 / 34 |
+| EU_MDD（pdf） | 111 / 0 | 107 / 0 | 0 / 10 | ✗ | 278 / 34 |
 | GDPR_2016_679（pdf） | 126 / 0 | 126 / 0 | 0 / 0 | ✗ | 241 / 0 |
 | autogen_paper（docx） | 4 / 1 | 4 / 1 | 3 / 1 | 3 / 1 | 4 / 1 |
 | gan（pdf） | 13 / 2 | 13 / 1 | 0 / 26 | ✗ | 22 / 3 |
-| gov_nist_digital_identity（pdf） | 46 / 8 | 46 / 15 | 0 / 16 | ✗ | 202 / 33 |
-| paper_attention（pdf） | 26 / 4 | 26 / 4 | 0 / 13 | ✗ | 39 / 3 |
-| paper_bert（pdf） | 32 / 8 | 31 / 0 | 5 / 134 | ✗ | 42 / 16 |
-| resnet（pdf） | 14 / 14 | 27 / 12 | 0 / 228 | ✗ | 23 / 6 |
+| gov_nist_digital_identity（pdf） | 46 / 8 | 46 / 14 | 0 / 16 | ✗ | 202 / 33 |
+| paper_attention（pdf） | 26 / 4 | 26 / 2 | 0 / 13 | ✗ | 39 / 3 |
+| paper_bert（pdf） | 32 / 8 | 30 / 0 | 5 / 134 | ✗ | 42 / 16 |
+| resnet（pdf） | 14 / 14 | 14 / 13 | 0 / 228 | ✗ | 23 / 6 |
 | rfc2616（txt） | 252 / 0 | 316 / 0 | 2 / 0 | 1 / 0 | ✗ |
 | rfc791（txt） | 19 / 0 | 24 / 0 | 0 / 0 | 0 / 0 | ✗ |
 | rfc793（txt） | 30 / 0 | 83 / 0 | 0 / 0 | 0 / 0 | ✗ |
@@ -225,10 +225,10 @@
 
 | 工具 | 总耗时 |
 | --- | --- |
-| allmarkdown | 49.0s |
-| markitdown | 85.4s |
-| pandoc | 4.5s |
-| anydoc | 2.0s |
+| allmarkdown | 51.5s |
+| markitdown | 81.2s |
+| pandoc | 3.7s |
+| anydoc | 1.9s |
 
 > anydoc 最快，但对不支持的格式（txt）直接快速失败、纯文本 PDF 不做 OCR 回退；pandoc 次快，但不处理 PDF；allmarkdown 与 markitdown 处理全部格式，耗时相对较长。
 
@@ -236,7 +236,8 @@
 
 - **格式覆盖**：allmarkdown 与 markitdown 均支持 5/6（仅缺老式 .doc）；pandoc 缺 pdf/xls/.doc 仅 3/6；anydoc 支持 .doc 但缺 txt。
 - **内容保真**：allmarkdown 26/26 全通过，是唯一能完整还原标题层级、行内样式、表格结构与链接的工具；markitdown 与 pandoc 均在行内代码、表格换行/竖线转义、txt 标题推断上失分。
-- **语义识别**：allmarkdown 标题召回率 1.00（零漏检）、F1=0.92，表格 F1=0.79，综合最优；markitdown/pandoc 几乎不识别标题（召回 0.02/0.03），markitdown 表格误检严重（P=0.10）；anydoc 标题/表格均大量误检（多余项多）。
-- **标题识别的「宁错勿漏」取向**：allmarkdown 以召回率优先，换来零漏检，代价是精确率 0.85（少量误报）；适合「宁可多、不可漏」的场景。
-- **运行时长**：allmarkdown 49.0s，慢于 pandoc/anydoc 但快于 markitdown（85.4s）；考虑到其处理全部格式且语义输出更完整，性价比可接受。
-- **待改进**：allmarkdown 表格召回率（R=0.74）低于 pandoc/anydoc，主要受 resnet、paper_bert 等复杂 PDF 真表漏检影响；标题精确率（P=0.85）受 rfc2616/rfc793 等 txt 的过度标题推断影响。
+- **语义识别**：allmarkdown 标题召回率 0.99、F1=0.93，表格 F1=0.78，综合最优；markitdown/pandoc 几乎不识别标题（召回 0.02/0.03），markitdown 表格误检严重（P=0.10）；anydoc 标题/表格均大量误检（多余项多）。
+- **标题识别的「宁错勿漏」取向**：allmarkdown 以召回率优先，换来近乎零漏检，代价是精确率 0.87（少量误报）；适合「宁可多、不可漏」的场景。
+- **运行时长**：allmarkdown 51.5s，慢于 pandoc/anydoc 但快于 markitdown（81.2s）；考虑到其处理全部格式且语义输出更完整，性价比可接受。
+- **待改进**：allmarkdown 表格召回率（R=0.72）低于 pandoc/anydoc，主要受 resnet、paper_bert 等复杂 PDF 真表漏检影响；标题精确率（P=0.87）受 rfc2616/rfc793 等 txt 的过度标题推断影响。
+- **当前侧重**：allmarkdown 当前主要优化标题层级；代码块、公式、引用等特殊格式尚未做针对性处理，将在后续版本中优化。

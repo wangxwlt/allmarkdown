@@ -16,12 +16,12 @@ On 24 documents (9 synthetic + 15 real) compared with markitdown / pandoc / anyd
 
 | Metric | allmarkdown | markitdown | pandoc | anydoc |
 | --- | --- | --- | --- | --- |
-| Heading F1 | **0.92** | 0.05 | 0.07 | 0.48 |
-| Heading recall | **1.00** | 0.02 | 0.03 | 0.80 |
-| Table F1 | **0.79** | 0.19 | 0.67 | 0.43 |
+| Heading F1 | **0.93** | 0.05 | 0.07 | 0.52 |
+| Heading recall | **0.99** | 0.02 | 0.03 | 0.81 |
+| Table F1 | **0.78** | 0.19 | 0.67 | 0.43 |
 | Content fidelity | **26/26** | 14/26 | 15/19 | 17/23 |
 
-allmarkdown is the only tool that fully reproduces heading levels, inline styles, table structure, and links, and it recognizes every heading (zero misses).
+allmarkdown is the only tool that fully reproduces heading levels, inline styles, table structure, and links, and it recognizes nearly every heading (recall 0.99).
 
 > Content-fidelity totals use different denominators per tool: pandoc (no pdf/xls) and anydoc (no txt) are scored only on the formats they can convert. The benchmark is written by the allmarkdown developers and favors allmarkdown; treat it as a reproducible reference, not a neutral third-party evaluation.
 
@@ -40,6 +40,8 @@ allmarkdown extracts headings on the principle of "prefer false positives over m
 - Table escaping: pipe `|` and line break `<br>` handled correctly; merged cells support multiple fill strategies
 - PDF rich text: bold / italic / bold-italic, two-column layout, header filtering
 - Concise CLI and programmable API
+
+> **Current focus**: allmarkdown currently focuses on heading-level inference; special formats such as code blocks, math formulas, and block quotes are not yet handled with dedicated logic and will be optimized in future releases.
 
 ## Supported formats
 

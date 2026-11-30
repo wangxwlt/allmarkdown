@@ -224,7 +224,7 @@ def _content_looks_like_body(text: str) -> bool:
     rest = _strip_number_prefix(text)
     if not rest:
         return False  # the number stands alone on its line; body is in the next paragraph
-    return _is_sentence_form(rest) or len(rest) >= 20
+    return _is_sentence_form(rest) or len(rest) >= 50
 
 
 # If the remaining text after a struct number (Article/Section etc.) starts with these punctuation marks,
@@ -392,10 +392,12 @@ def _is_emphasized(meta, body_font, body_size):
 
 
 def _refine_by_visual(paras, refined):
-    """AND-downgrade using visual + content dual signals.
+    """Downgrade numbering signatures by visual + content signals.
 
-    Only when "visually like body (not emphasized) AND content like body (clause/full
-    sentence)" is the numbering signature downgraded to body. Both are required:
+    A heading is never smaller than body, so text clearly smaller than the body size (figure/plot
+    annotation, footnote) is decisive on its own and is downgraded regardless of content. Otherwise
+    only when "visually like body (not emphasized) AND content like body (clause/full sentence)" is
+    the numbering signature downgraded to body:
 
     - Missing visual signal (no body baseline, or no metadata for the item) -> keep conservatively, avoid false hurt;
     - Visually emphasized (heading style / bold / italic / font or size different from body) -> real heading, keep;
@@ -410,6 +412,12 @@ def _refine_by_visual(paras, refined):
         return
     for i, (text, _sig, meta) in enumerate(paras):
         if not refined[i]:
+            continue
+        # A heading is never smaller than body: clearly-smaller text (figure/plot annotation) is not a heading,
+        # but bold/italic emphasis (e.g. an italic chapter title) can compensate for a smaller size.
+        if (isinstance(meta, dict) and meta.get('size') and body_size and meta['size'] < body_size * 0.9
+                and _is_emphasized(meta, body_font, body_size) is False):
+            refined[i] = None
             continue
         if _is_emphasized(meta, body_font, body_size) is not False:
             continue  # visually emphasized or no info -> keep
@@ -694,7 +702,7 @@ def _table_to_md(rows) -> str:
         return ""
     lines = []
     for i, row in enumerate(rows):
-        cells = [c.replace("|", "\\|").replace("\n", "<br>").strip() for c in row]
+        cells = [c.replace("|", "\\|").replace("_", "\\_").replace("*", "\\*").replace("\n", "<br>").strip() for c in row]
         lines.append("| " + " | ".join(cells) + " |")
         if i == 0:
             lines.append("| " + " | ".join(["---"] * len(cells)) + " |")

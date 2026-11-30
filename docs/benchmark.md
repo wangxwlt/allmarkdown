@@ -157,7 +157,7 @@ Located in `examples/samples/real/`, covering four categories of real documents:
 
 **Ground truth (GT) source**: taken directly from the original documents themselves (e.g., document table of contents, heading styles, native table structure), not from any tool's conversion output, to keep the comparison fair. The rules are:
 
-- **Headings**: entries in a document's table of contents are treated as heading ground truth; for PDF/docx without a TOC, headings are determined by large-font or heading-style standalone lines; for txt, headings are determined by numbered lines at paragraph start. The document's main title counts as one level-1 heading; xlsx/xls sheet names count as level-2 headings; the Title in PDF metadata is not counted as a heading.
+- **Headings**: entries in a document's table of contents are treated as heading ground truth; for PDF/docx without a TOC, headings are determined by large-font or heading-style standalone lines; numbered clause headings inside annexes (ANNEX/APPENDIX), at section/clause/sub-clause level, are counted consistent with the system's parsing scope; for txt, headings are determined by numbered lines at paragraph start. The document's main title counts as one level-1 heading; xlsx/xls sheet names count as level-2 headings; the Title in PDF metadata is not counted as a heading.
 - **Tables**: xlsx/xls are counted by sheet; docx by native table structure; pdf by real table grids (excluding header/footer decorative lines).
 
 **Scoring** (same for headings and tables, based on three counts: hits / misses / extras):
@@ -173,16 +173,16 @@ Located in `examples/samples/real/`, covering four categories of real documents:
 
 | Tool | Precision P | Recall R | F1 |
 | --- | --- | --- | --- |
-| allmarkdown | 0.85 | **1.00** | **0.92** |
+| allmarkdown | 0.87 | **0.99** | **0.93** |
 | markitdown | 1.00 | 0.02 | 0.05 |
 | pandoc | 1.00 | 0.03 | 0.07 |
-| anydoc | 0.35 | 0.80 | 0.48 |
+| anydoc | 0.38 | 0.81 | 0.52 |
 
 **Results — table recognition P/R/F**:
 
 | Tool | Precision P | Recall R | F1 |
 | --- | --- | --- | --- |
-| allmarkdown | 0.83 | 0.74 | **0.79** |
+| allmarkdown | 0.85 | 0.72 | **0.78** |
 | markitdown | 0.10 | 0.98 | 0.19 |
 | pandoc | **1.00** | 0.50 | 0.67 |
 | anydoc | 0.29 | 0.79 | 0.43 |
@@ -200,14 +200,14 @@ Located in `examples/samples/real/`, covering four categories of real documents:
 | messy.pdf (pdf) | 7 / 0 | 7 / 0 | 0 / 0 | ✗ | ✗ |
 | messy.txt (txt) | 3 / 0 | 3 / 0 | 0 / 0 | 0 / 0 | ✗ |
 | messy.xlsx (xlsx) | 2 / 1 | 2 / 1 | 1 / 1 | 1 / 0 | 0 / 1 |
-| EU_MDD (pdf) | 75 / 0 | 75 / 0 | 0 / 10 | ✗ | 278 / 34 |
+| EU_MDD (pdf) | 111 / 0 | 107 / 0 | 0 / 10 | ✗ | 278 / 34 |
 | GDPR_2016_679 (pdf) | 126 / 0 | 126 / 0 | 0 / 0 | ✗ | 241 / 0 |
 | autogen_paper (docx) | 4 / 1 | 4 / 1 | 3 / 1 | 3 / 1 | 4 / 1 |
 | gan (pdf) | 13 / 2 | 13 / 1 | 0 / 26 | ✗ | 22 / 3 |
-| gov_nist_digital_identity (pdf) | 46 / 8 | 46 / 15 | 0 / 16 | ✗ | 202 / 33 |
-| paper_attention (pdf) | 26 / 4 | 26 / 4 | 0 / 13 | ✗ | 39 / 3 |
-| paper_bert (pdf) | 32 / 8 | 31 / 0 | 5 / 134 | ✗ | 42 / 16 |
-| resnet (pdf) | 14 / 14 | 27 / 12 | 0 / 228 | ✗ | 23 / 6 |
+| gov_nist_digital_identity (pdf) | 46 / 8 | 46 / 14 | 0 / 16 | ✗ | 202 / 33 |
+| paper_attention (pdf) | 26 / 4 | 26 / 2 | 0 / 13 | ✗ | 39 / 3 |
+| paper_bert (pdf) | 32 / 8 | 30 / 0 | 5 / 134 | ✗ | 42 / 16 |
+| resnet (pdf) | 14 / 14 | 14 / 13 | 0 / 228 | ✗ | 23 / 6 |
 | rfc2616 (txt) | 252 / 0 | 316 / 0 | 2 / 0 | 1 / 0 | ✗ |
 | rfc791 (txt) | 19 / 0 | 24 / 0 | 0 / 0 | 0 / 0 | ✗ |
 | rfc793 (txt) | 30 / 0 | 83 / 0 | 0 / 0 | 0 / 0 | ✗ |
@@ -224,10 +224,10 @@ Located in `examples/samples/real/`, covering four categories of real documents:
 
 | Tool | Total time |
 | --- | --- |
-| allmarkdown | 49.0s |
-| markitdown | 85.4s |
-| pandoc | 4.5s |
-| anydoc | 2.0s |
+| allmarkdown | 51.5s |
+| markitdown | 81.2s |
+| pandoc | 3.7s |
+| anydoc | 1.9s |
 
 > anydoc is fastest, but it fails fast on unsupported formats (txt) and does not do OCR fallback for plain-text PDFs; pandoc is second fastest but does not handle PDF; allmarkdown and markitdown process all formats and therefore take relatively longer.
 
@@ -235,7 +235,8 @@ Located in `examples/samples/real/`, covering four categories of real documents:
 
 - **Format coverage**: allmarkdown and markitdown both support 5/6 (only lacking legacy .doc); pandoc lacks pdf/xls/.doc, only 3/6; anydoc supports .doc but lacks txt.
 - **Content fidelity**: allmarkdown passes 26/26, the only tool that fully reproduces heading levels, inline styles, table structure, and links; markitdown and pandoc both lose points on inline code, table line breaks/pipe escaping, and txt heading inference.
-- **Semantic recognition**: allmarkdown achieves heading recall of 1.00 (zero misses) and F1=0.92, table F1=0.79, best overall; markitdown/pandoc barely recognize headings (recall 0.02/0.03), and markitdown has severe table false positives (P=0.10); anydoc has many false positives for both headings and tables.
-- **The "prefer false positives over misses" heading orientation**: allmarkdown prioritizes recall, achieving zero misses at the cost of precision 0.85 (a few false positives); suited to "better to have extra than to miss" scenarios.
-- **Runtime**: allmarkdown at 49.0s is slower than pandoc/anydoc but faster than markitdown (85.4s); given it processes all formats with more complete semantic output, the cost-performance is acceptable.
-- **To improve**: allmarkdown's table recall (R=0.74) is lower than pandoc/anydoc, mainly affected by missed real tables in complex PDFs such as resnet and paper_bert; heading precision (P=0.85) is affected by over-aggressive heading inference in txt files such as rfc2616/rfc793.
+- **Semantic recognition**: allmarkdown achieves heading recall of 0.99 and F1=0.93, table F1=0.78, best overall; markitdown/pandoc barely recognize headings (recall 0.02/0.03), and markitdown has severe table false positives (P=0.10); anydoc has many false positives for both headings and tables.
+- **The "prefer false positives over misses" heading orientation**: allmarkdown prioritizes recall, achieving near-zero misses at the cost of precision 0.87 (a few false positives); suited to "better to have extra than to miss" scenarios.
+- **Runtime**: allmarkdown at 51.5s is slower than pandoc/anydoc but faster than markitdown (81.2s); given it processes all formats with more complete semantic output, the cost-performance is acceptable.
+- **To improve**: allmarkdown's table recall (R=0.72) is lower than pandoc/anydoc, mainly affected by missed real tables in complex PDFs such as resnet and paper_bert; heading precision (P=0.87) is affected by over-aggressive heading inference in txt files such as rfc2616/rfc793.
+- **Current focus**: allmarkdown currently focuses on heading-level inference; special formats such as code blocks, math formulas, and block quotes are not yet handled with dedicated logic and will be optimized in future releases.

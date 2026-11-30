@@ -203,7 +203,7 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
     skip_line_ids: set of (block_no, line_no) to filter (cross-page repeated watermark/footer lines);
         their words are removed, avoiding vertical/horizontal watermark fragments polluting line rebuild
         and body baseline statistics.
-    tables: list of (table top y, pipe-format md), interleaved with body lines by y.
+    tables: list of (table bbox, pipe-format md), interleaved with body lines by y.
     spans: this page's span visual info (produced once by _collect_page_text, avoiding repeated extraction).
     """
     words = page.get_text("words")
@@ -263,8 +263,9 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
             is_para_start = first_w[6] == block_first_line.get(first_w[5], first_w[6])
             col_idx = _col_index(c, gutters)
             lines.append((top_y, line, is_para_start, md_line, meta, col_idx))
-    for y0, table_md in (tables or []):
-        lines.append((y0, "", False, table_md, None, 0))
+    for bbox, table_md in (tables or []):
+        col_idx = _bbox_col_index(bbox[0], bbox[2], gutters)
+        lines.append((bbox[1], "", False, table_md, None, col_idx))
     # Two-column documents sort by "column first" (cross/left/right), avoiding left/right column lines
     # interleaving by y causing a left-column heading and right-column body continuation to be wrongly joined;
     # single-column documents keep pure y ordering.
@@ -290,6 +291,21 @@ def _col_index(c, gutters) -> int:
         if min_x < gx < max_x:
             return 0
     cx = (min_x + max_x) / 2
+    return 1 if cx < gutters[0] else 2
+
+
+def _bbox_col_index(x0, x1, gutters) -> int:
+    """Determine which column a table bbox belongs to: 0=cross-column, 1=left, 2=right.
+
+    Mirrors _col_index but accepts a horizontal extent (x0, x1) instead of a word list, so
+    detected tables are placed in their real column instead of hard-coded column 0.
+    """
+    if not gutters:
+        return 0
+    for gx in gutters:
+        if x0 < gx < x1:
+            return 0
+    cx = (x0 + x1) / 2
     return 1 if cx < gutters[0] else 2
 
 
@@ -399,14 +415,206 @@ def _rect_overlap_ratio(a, b) -> float:
     return area / total if total else 0.0
 
 
-def _detect_tables(page) -> list[tuple[tuple[float, float, float, float], str]]:
-    """Visual table detection: PyMuPDF find_tables() locates table regions and extracts rows/columns.
+_X0_TOL = 3.0  # column left-edge alignment tolerance (pt), for column signatures across rows/pages
 
-    Returns [(bbox, md table), ...], where bbox is (x0, y0, x1, y1).
+
+def _row_sig(cells) -> tuple:
+    """Sorted unique left-edges (x0) of a row's non-empty cells, rounded to 0.1pt.
+
+    Each row's non-empty cell x0 set is the row's column signature. A normal data row owns the full
+    column grid; a merged title/header row (one value spanning several columns) yields a strict subset.
+    """
+    xs = []
+    for c in cells:
+        if c is not None:
+            xs.append(round(c[0], 1))
+    return tuple(sorted(set(xs)))
+
+
+def _sig_subset(small, big) -> bool:
+    """Whether every x0 in `small` matches some x0 in `big` within tolerance."""
+    return all(any(abs(x - y) <= _X0_TOL for y in big) for x in small)
+
+
+def _sig_eq(a, b) -> bool:
+    """Whether two column signatures denote the same grid (same count, each x0 aligned within tolerance)."""
+    return len(a) == len(b) and all(abs(x - y) <= _X0_TOL for x, y in zip(a, b))
+
+
+def _align_row(cells, grid) -> list[str]:
+    """Map a row's cells onto a fixed column grid by left-edge, concatenating cells that share a column."""
+    out = [""] * len(grid)
+    for c in cells:
+        if c is None:
+            continue
+        x0, _x1, text = c
+        if not text:
+            continue
+        idx = min(range(len(grid)), key=lambda j: abs(grid[j] - x0))
+        if abs(grid[idx] - x0) > _X0_TOL:
+            continue
+        out[idx] = f"{out[idx]} {text}".strip() if out[idx] else text
+    return out
+
+
+def _split_table_rows(raw_rows):
+    """Split one find_tables region into logical tables at column-boundary mutation points.
+
+    find_tables often merges several logical tables on a page into one region and aligns every cell to a
+    single global column grid; when the underlying columns change (e.g. an 8-column top-10 holder table
+    followed by a 4-column unlimited-shares table) the shared grid drifts and produces empty columns.
+    Each row's non-empty left-edges form a signature: a "grid" row owns its columns, while merged rows
+    (a title spanning several columns) are subsets that attach to the nearest grid. Consecutive rows
+    sharing a grid form one logical table, which is then rendered against that grid only.
+
+    Returns a list of (grid_sig, rows); grid_sig is the sorted x0 tuple used to align the segment's cells.
+    """
+    n = len(raw_rows)
+    if n == 0:
+        return []
+    sigs = [_row_sig(r) for r in raw_rows]
+    # maximal signatures: a signature that is not a strict subset of a larger signature in the table
+    maximal = []
+    for s in sigs:
+        if not s:
+            continue
+        if any(len(t) > len(s) and _sig_subset(s, t) for t in sigs):
+            continue
+        if s not in maximal:
+            maximal.append(s)
+    if not maximal:
+        return []
+
+    def owner(i):
+        s = sigs[i]
+        if not s:
+            return None
+        if s in maximal:
+            return s
+        # merged row: attach to the next grid superset (a title/header precedes its own data grid);
+        # if none follows, attach to the previous grid superset.
+        for j in range(i + 1, n):
+            if sigs[j] in maximal and _sig_subset(s, sigs[j]):
+                return sigs[j]
+        for j in range(i - 1, -1, -1):
+            if sigs[j] in maximal and _sig_subset(s, sigs[j]):
+                return sigs[j]
+        return s
+
+    segments = []
+    cur, cur_o = [], None
+    for i in range(n):
+        o = owner(i)
+        if o is None:
+            if cur_o is not None:
+                cur.append(raw_rows[i])
+            continue
+        if cur_o is None or o == cur_o:
+            cur.append(raw_rows[i])
+            cur_o = o
+        else:
+            segments.append((cur_o, cur))
+            cur, cur_o = [raw_rows[i]], o
+    if cur:
+        segments.append((cur_o, cur))
+    return segments
+
+
+def _flatten_subheaders(rows: list[list[str]]) -> list[list[str]]:
+    """Fold a merged header + sub-header row pair into a single row.
+
+    find_tables renders a merged header spanning N columns as 'value' + (N-1) empty cells, followed by
+    a sub-header row filling those columns (e.g. the shareholding table's "质押、标记或冻结情况" spanning
+    two columns with a "股份状态/数量" sub-header). Markdown pipes cannot express colspan, so fold each
+    sub-header value into its parent header as 'parent-sub' and drop the sub-header row.
+
+    Only a sub-header-shaped row triggers the fold: more than half of its cells are empty (a real data
+    row rarely has a mostly-empty shape), which avoids merging ordinary data rows.
+    """
+    if len(rows) < 2:
+        return rows
+    out = []
+    i = 0
+    while i < len(rows):
+        cur = list(rows[i])
+        while i + 1 < len(rows):
+            nxt = list(rows[i + 1])
+            n = max(len(cur), len(nxt))
+            cur = list(cur) + [""] * (n - len(cur))
+            nxt = list(nxt) + [""] * (n - len(nxt))
+            nonempty = [j for j in range(n) if nxt[j]]
+            if not nonempty or len(nonempty) > n // 2:
+                break
+            # a parent header has at least as many named columns as the sub-header below it; a
+            # single-value merged title (one non-empty cell + many empties) is not a parent header
+            if len([j for j in range(n) if cur[j]]) < len(nonempty):
+                break
+            # every non-empty sub cell must sit in a gap (cur empty) or on a parent cell (cur non-empty)
+            gaps = [j for j in nonempty if not cur[j]]
+            if not gaps:
+                break
+            # map each gap column to the nearest non-empty parent to its left
+            parent_map = {}
+            ok = True
+            for j in gaps:
+                parent = None
+                for k in range(j - 1, -1, -1):
+                    if cur[k]:
+                        parent = k
+                        break
+                if parent is None:
+                    ok = False
+                    break
+                parent_map[j] = parent
+            if not ok:
+                break
+            parent_text = {p: cur[p] for p in set(parent_map.values())}
+            for j, parent in parent_map.items():
+                cur[j] = f"{parent_text[parent]}-{nxt[j]}"
+            for p, txt in parent_text.items():
+                if nxt[p]:
+                    cur[p] = f"{txt}-{nxt[p]}"
+            i += 1
+        out.append(cur)
+        i += 1
+    return out
+
+
+def _region_is_figure(drawings, bbox) -> bool:
+    """Whether a find_tables() region is a figure (diagram/plot) rather than a real table.
+
+    A real table only has horizontal/vertical grid lines; a figure contains connecting lines/axes,
+    i.e. bezier curves or non-axis-aligned line segments. A single diagonal header cell (1~2 diagonal
+    lines) is still a table, hence the >= 3 diagonal-segment threshold.
+    """
+    diag = 0
+    for d in drawings:
+        dr = d["rect"]
+        if not (dr[2] > bbox[0] and dr[0] < bbox[2] and dr[3] > bbox[1] and dr[1] < bbox[3]):
+            continue
+        for it in d["items"]:
+            if it[0] == "c":
+                return True
+            if it[0] == "l":
+                p1, p2 = it[1], it[2]
+                if abs(p2.x - p1.x) >= 0.5 and abs(p2.y - p1.y) >= 0.5:
+                    diag += 1
+                    if diag >= 3:
+                        return True
+    return False
+
+
+def _detect_tables(page) -> list[dict]:
+    """Visual table detection: PyMuPDF find_tables() locates table regions, then rows are split into
+    logical tables and rendered per table via cell bbox clip.
+
+    Returns a list of {'bbox': (x0,y0,x1,y1), 'md': str, 'grid_sig': tuple}, one per logical table.
     find_tables relies on grid lines/background color to distinguish cells (borderless visual tables
-    are only partially recognized, a known limitation); only keep tables with "at least 2 rows and a
-    non-empty cell", filtering single-row fragments and image text boxes; extracted cells with
-    str(None) are converted to empty strings.
+    are only partially recognized, a known limitation). Cells are read by clipping the page text to each
+    cell bbox (not tb.extract(), whose global column alignment drifts when a page merges tables of
+    different column counts). Merged logical tables are split at column-boundary mutation points, so a
+    continuation that does not reprint its header stays a data-only table (matching the previous page's
+    grid signature) and a 4-column table is not rendered on an 8-column grid.
     """
     finder = None
     # Plain-text-page pre-check: very few vector graphics (path<=6 and no rectangle) cannot form a table grid,
@@ -421,24 +629,66 @@ def _detect_tables(page) -> list[tuple[tuple[float, float, float, float], str]]:
         return tables
     img_rects = [i["bbox"] for i in page.get_image_info()]
     for tb in finder.tables:
-        rows = tb.extract()
-        if len(rows) < 2:
-            continue
-        row_texts = [["" if not isinstance(c, str) else c for c in row] for row in rows]
-        if not any(c for row in row_texts for c in row):
-            continue
         # Image text box: treat as an image (not a table) when the image covers most of the table region
         if any(_rect_overlap_ratio(tb.bbox, r) > 0.1 for r in img_rects):
             continue
-        # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
-        nonempty_rows = sum(1 for row in row_texts if any(c for c in row))
-        if nonempty_rows < len(rows) / 2:
+        # Figure region (diagram/plot): its connecting lines/curves are not a table grid, skip it
+        if _region_is_figure(drawings, tb.bbox):
             continue
-        md = _table_to_md(row_texts)
-        if md:
-            bbox = tb.bbox
-            tables.append(((bbox[0], bbox[1], bbox[2], bbox[3]), md))
+        raw_rows = []
+        for row in tb.rows:
+            cells = []
+            for c in row.cells:
+                if c is None:
+                    cells.append(None)
+                else:
+                    text = page.get_text("text", clip=(c[0], c[1], c[2], c[3])).strip()
+                    cells.append((c[0], c[2], text))
+            raw_rows.append(cells)
+        if len(raw_rows) < 2:
+            continue
+        for grid_sig, seg in _split_table_rows(raw_rows):
+            rows = [_align_row(r, grid_sig) for r in seg]
+            if not any(c for row in rows for c in row):
+                continue
+            # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
+            nonempty_rows = sum(1 for row in rows if any(c for c in row))
+            if nonempty_rows < len(rows) / 2:
+                continue
+            rows = _flatten_subheaders(rows)
+            md = _table_to_md(rows)
+            if md:
+                bbox = tb.bbox
+                tables.append({'bbox': (bbox[0], bbox[1], bbox[2], bbox[3]), 'md': md, 'grid_sig': grid_sig})
     return tables
+
+
+def _table_header(md: str) -> str:
+    """First pipe row of a markdown table (the header row)."""
+    return md.split("\n", 1)[0] if md else ""
+
+
+def _strip_table_header(md: str) -> str:
+    """Drop the header row and its separator line from a markdown table."""
+    lines = md.split("\n")
+    if len(lines) <= 2:
+        return md
+    return "\n".join(lines[2:])
+
+
+def _strip_table_separator(md: str) -> str:
+    """Drop the markdown header separator line only, keeping the header row.
+
+    Used for a table continuation that does not reprint its header: the first line is a plain title
+    (not the column names), so we keep it and only remove the `|---|` separator so the rows join the
+    previous page's table without an extra header.
+    """
+    lines = md.split("\n")
+    if len(lines) >= 2:
+        second = lines[1].replace(" ", "")
+        if second and set(second) <= {'|', '-', ':'}:
+            return "\n".join([lines[0], *lines[2:]])
+    return md
 
 
 _SKIP = -1  # level placeholder for the main-title paragraph: already output as the document H1, so skip it during body rendering
@@ -578,10 +828,24 @@ def convert(file_path: Path, **options) -> str:
         spans_by_page = [d[2] for d in page_data]
         # Second pass: rebuild visual lines, removing cross-page repeated watermark/footer words and vertical rotated annotations
         lines_by_page = []
+        prev_last = None  # (grid_sig, header) of the previous page's last logical table, for continuation dedup
         for pno, page in enumerate(doc):
-            tables = _detect_tables(page)  # [(bbox, md table)]
-            rects = [tb for tb, _ in tables]
-            table_blocks = [(tb[1], md) for tb, md in tables]
+            tables = _detect_tables(page)  # [{'bbox', 'md', 'grid_sig'}]
+            rects = [tb['bbox'] for tb in tables]
+            table_blocks = []
+            for idx, tb in enumerate(tables):
+                md = tb['md']
+                header = _table_header(md)
+                # Only the first table of a page can continue the previous page's last table; a
+                # matching column signature means they are the same logical table split across pages.
+                if idx == 0 and prev_last is not None and _sig_eq(tb['grid_sig'], prev_last[0]):
+                    if header == prev_last[1]:
+                        md = _strip_table_header(md)      # reprinted header: drop the duplicate column row
+                    else:
+                        md = _strip_table_separator(md)   # no reprinted header: keep title, drop separator
+                table_blocks.append((tb['bbox'], md))
+            if tables:
+                prev_last = (tables[-1]['grid_sig'], _table_header(tables[-1]['md']))
             lines_by_page.append(
                 list(_rebuild_lines(page, spans_by_page[pno], skip_rects=rects, tables=table_blocks,
                                     skip_line_ids=skip_ids_by_page[pno] | vertical_ids_by_page[pno]))

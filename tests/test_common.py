@@ -96,7 +96,8 @@ def test_strip_number_prefix():
 def test_content_looks_like_body():
     assert _content_looks_like_body("第一章 这是一个完整的句子。") is True
     assert _content_looks_like_body("第一章 标题") is False
-    assert _content_looks_like_body("第一章 这是一个超过二十个字符的非常长的正文内容描述") is True
+    assert _content_looks_like_body("第一章 这是一个超过二十个字符的非常长的正文内容描述") is False
+    assert _content_looks_like_body("第一章 这是一个测试超长标题是否会被误判为正文的边界情况内容文本我们需要确保超过五十个字符之后才触发兜底逻辑而不是二十个字符") is True
 
 
 def test_is_sentence_continuation():

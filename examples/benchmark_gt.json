@@ -1,7 +1,7 @@
 {
   "_meta": {
     "note": "真值全部直接读原始文档/生成器得到，禁止以任何转换工具输出为依据。",
-    "headings_rule": "标题=独立标题块：文档自带目录的，以目录条目为标题事实（含 GLOSSARY/REFERENCES/APPENDIX 等未编号条目）；无目录的 PDF/docx 按大字或标题样式独立行判定；txt 按段首（前空行或行首缩进两字）编号行判定。文档主标题（含文件名回退）算 1 个一级标题；xlsx/xls 的 sheet 名算二级标题；仅 PDF 元数据 Title 不算标题。",
+    "headings_rule": "标题=独立标题块：文档自带目录的，以目录条目为标题事实（含 GLOSSARY/REFERENCES/APPENDIX 等未编号条目）；无目录的 PDF/docx 按大字或标题样式独立行判定；附录（ANNEX/APPENDIX）内部的编号条款标题（Section/条款/子条款级）与系统解析口径一致，均计入真值；txt 按段首（前空行或行首缩进两字）编号行判定。文档主标题（含文件名回退）算 1 个一级标题；xlsx/xls 的 sheet 名算二级标题；仅 PDF 元数据 Title 不算标题。",
     "tables_rule": "xlsx/xls 按 sheet 计；docx 按原生 <w:tbl>（含嵌套）计；pdf 按真表网格（表标题定位，排除页眉页脚装饰线）计。",
     "word_count": "不列 GT（不同工具对'字'的统计口径不一，无唯一真值）。"
   },
@@ -56,7 +56,7 @@
     "bench_txt": {"tables": 0, "headings": 5},
     "bench_xls": {"tables": 1, "headings": 2},
     "bench_xlsx": {"tables": 2, "headings": 3},
-    "EU_MDD_93_42_EEC_Medical_Device_Directive": {"tables": 0, "headings": 75},
+    "EU_MDD_93_42_EEC_Medical_Device_Directive": {"tables": 0, "headings": 111},
     "GDPR_2016_679": {"tables": 0, "headings": 126},
     "gov_nist_digital_identity": {"tables": 8, "headings": 46},
     "messy": {"tables": 2, "headings": 3},

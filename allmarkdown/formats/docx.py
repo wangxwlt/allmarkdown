@@ -163,6 +163,39 @@ def _format_run(r_el, para) -> str:
     return txt
 
 
+def _run_fmt_key(r_el, para):
+    """Return (text, fmt_key) for a w:r element; fmt_key groups runs with identical formatting.
+
+    fmt_key is one of 'code', 'both', 'bold', 'italic', 'plain', or None for empty runs.
+    """
+    from docx.oxml.ns import qn
+    from docx.text.run import Run
+
+    run = Run(r_el, para)
+    txt = run.text
+    if not txt:
+        return "", None
+
+    rpr = r_el.find(qn('w:rPr'))
+    is_code = False
+    if rpr is not None:
+        rs = rpr.find(qn('w:rStyle'))
+        if rs is not None and rs.get(qn('w:val')) == 'VerbatimChar':
+            is_code = True
+    if is_code:
+        return txt, 'code'
+
+    bold = run.bold is True
+    italic = run.italic is True
+    if bold and italic:
+        return txt, 'both'
+    if bold:
+        return txt, 'bold'
+    if italic:
+        return txt, 'italic'
+    return txt, 'plain'
+
+
 def _hyperlink_to_md(child, para) -> str:
     """Render a w:hyperlink as [text](url).
 
@@ -191,15 +224,45 @@ def _runs_to_md(para) -> str:
 
     python-docx's para.runs excludes runs inside w:hyperlink, but para.text includes their text,
     so we explicitly iterate direct children here to avoid losing hyperlink text.
+    Adjacent runs with the same format are merged before wrapping, so a bold run split across
+    multiple w:r elements no longer produces redundant ``**a****b**`` boundaries; a bold run
+    followed by an italic run is still emitted as two separate ``**bold**`` + ``*italic*`` spans.
     """
     from docx.oxml.ns import qn
 
-    parts = []
+    chunks = []  # (text, fmt_key)
     for child in para._p.iterchildren():
         if child.tag == qn('w:r'):
-            parts.append(_format_run(child, para))
+            txt, key = _run_fmt_key(child, para)
+            if key is not None:
+                chunks.append((txt, key))
         elif child.tag == qn('w:hyperlink'):
-            parts.append(_hyperlink_to_md(child, para))
+            chunks.append((_hyperlink_to_md(child, para), 'link'))
+
+    _WRAP = {
+        'code': lambda t: f"`{t}`",
+        'both': lambda t: f"***{t}***",
+        'bold': lambda t: f"**{t}**",
+        'italic': lambda t: f"*{t}*",
+        'plain': lambda t: t,
+        'link': lambda t: t,
+    }
+
+    parts = []
+    buf, buf_key = [], None
+
+    def flush():
+        nonlocal buf, buf_key
+        if buf:
+            parts.append(_WRAP[buf_key]("".join(buf)))
+        buf, buf_key = [], None
+
+    for txt, key in chunks:
+        if key != buf_key:
+            flush()
+        buf.append(txt)
+        buf_key = key
+    flush()
     return "".join(parts)
 
 
