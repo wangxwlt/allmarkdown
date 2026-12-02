@@ -8,7 +8,7 @@
 
 A command-line tool and Python library that converts `docx` / `pdf` / `xlsx` / `xls` / `txt` files to Markdown in one step.
 
-Optimized for Chinese documents: it recognizes numbering such as 「第X条 / 第一章 / 1.1」 and restores them as Markdown heading levels, escapes table pipes and line breaks, and reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
+Restores heading levels from common numbering such as `Chapter 1` / `Section 1.1` / `1.1.1`, escapes table pipes and line breaks, and reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
 
 ## Why allmarkdown
 
@@ -28,7 +28,7 @@ See the full report (format support matrix, per-sample metrics, input throughput
 
 ## Background
 
-Large language models (LLMs) often take Markdown as input, and heading levels enable document chunking and information extraction. allmarkdown focuses on preserving document structure as far as possible: besides reading the structure a format already provides, it also infers heading levels from numbering patterns, paragraph position, and layout cues. It adapts to chapter numbering in Chinese regulations, standards, and technical documents while keeping whatever structural information each format exposes.
+Large language models (LLMs) often take Markdown as input, and heading levels enable document chunking and information extraction. allmarkdown focuses on preserving document structure as far as possible: besides reading the structure a format already provides, it also infers heading levels from numbering patterns, paragraph position, and layout cues. It handles the chapter numbering common in regulations, standards, and technical documents (in Chinese and English) while keeping whatever structural information each format exposes.
 
 Heading recognition is heuristic inference: the goal is to recall real headings while limiting how often body text and list items are mistaken for headings; numbering, short-line shape, surrounding levels, and layout evidence all contribute. Layout differences between documents still cause misses or false positives, and the evaluation report lists these errors.
 
@@ -86,11 +86,11 @@ pip install -e ".[test]"
 The image ships the `allmarkdown` CLI. Mount the directory you want to convert and pass paths relative to the mount point:
 
 ```bash
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/file.pdf -o /data/out
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/docs -o /data/markdown
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/file.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/docs -o /data/markdown
 ```
 
-Image tags follow releases (`0.0.1`, `v0.0.1`, plus `sha-<commit>`). If `docker pull` is denied, set the package visibility to public under the repository's Packages settings. To build locally instead:
+Image tags follow releases (`0.0.2`, `v0.0.2`, plus `sha-<commit>`). If `docker pull` is denied, set the package visibility to public under the repository's Packages settings. To build locally instead:
 
 ```bash
 docker build -t allmarkdown .
@@ -108,6 +108,12 @@ allmarkdown ./docs -o ./markdown
 
 # Show help
 allmarkdown --help
+
+# Show the version
+allmarkdown --version
+
+# Module entry point, equivalent to the console script
+python -m allmarkdown file.pdf
 ```
 
 Command-line arguments:
@@ -115,6 +121,7 @@ Command-line arguments:
 | Argument | Description |
 | --- | --- |
 | `input` | Input file or directory path (required) |
+| `--version` | Print the version and exit |
 | `-o`, `--output-dir` | Output directory; for a single file defaults to the source file's directory, for a directory defaults to in-place output |
 | `--add-toc` | Generate a table of contents with GitHub anchors |
 | `--keep-original-toc` | Keep the original Word auto-generated TOC in docx (skipped by default) |

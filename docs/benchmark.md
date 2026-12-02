@@ -68,7 +68,7 @@ The table lists only documents you need to obtain yourself; `sample1.docx` and `
 
 | Tool | Positioning |
 | --- | --- |
-| allmarkdown | The subject of this project, targeting Chinese/legal/standards documents, with semantic heading-level inference |
+| allmarkdown | The subject of this project, with semantic heading-level inference; this evaluation's samples are mainly Chinese regulations and standards |
 | markitdown | Microsoft open source, focused on text/table extraction |
 | pandoc | General-purpose document converter with broad format coverage |
 | anydoc | Document parsing for the crawler ecosystem; its project description includes OCR fallback and legacy `.doc` support. This report does not separately evaluate the recognition quality of either capability, and `.doc` is not tested at all |

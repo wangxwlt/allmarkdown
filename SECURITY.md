@@ -18,6 +18,7 @@ Please include:
 
 | Version | Supported |
 | --- | --- |
+| 0.0.2   | ✅        |
 | 0.0.1   | ✅        |
 
 ## What to expect

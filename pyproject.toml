@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allmarkdown"
-version = "0.0.1"
-description = "A CLI tool and Python library that converts docx, pdf, xlsx, xls, and txt files to Markdown, with heading-level inference optimized for Chinese documents."
+version = "0.0.2"
+description = "A CLI tool and Python library that converts docx, pdf, xlsx, xls, and txt files to Markdown, with heading-level inference from numbering and layout cues."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"

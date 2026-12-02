@@ -8,7 +8,7 @@
 
 将 `docx` / `pdf` / `xlsx` / `xls` / `txt` 一键转换为 Markdown 的命令行工具与 Python 库。
 
-针对中文文档做了优化：可识别「第X条 / 第一章 / 1.1」等编号并还原为 Markdown 标题层级，表格竖线与换行会做转义，PDF 粗体/斜体/粗斜体可还原为 `**` / `*` / `***`。
+可识别「第X条 / 第一章 / 1.1」等常见编号并还原为 Markdown 标题层级，表格竖线与换行会做转义，PDF 粗体/斜体/粗斜体可还原为 `**` / `*` / `***`。
 
 ## 为什么选择 allmarkdown
 
@@ -28,7 +28,7 @@
 
 ## 背景
 
-大语言模型（LLM）常以 Markdown 作为输入，标题层级可用于文档切分与信息提取。allmarkdown 的重点是尽量保留文档结构：除读取格式本身已有的结构外，也会结合编号模式、段落位置和版面线索推断标题层级。它针对中文法规、标准和技术文档中的章节编号做了适配，同时保留各格式自身可用的结构信息。
+大语言模型（LLM）常以 Markdown 作为输入，标题层级可用于文档切分与信息提取。allmarkdown 的重点是尽量保留文档结构：除读取格式本身已有的结构外，也会结合编号模式、段落位置和版面线索推断标题层级。它对法规、标准和技术文档中常见的章节编号（中英文）做了适配，同时保留各格式自身可用的结构信息。
 
 标题识别是启发式推断，目标是在召回真实标题的同时控制把正文、列表项误判成标题的情况；编号、短句形态、前后层级和版面证据共同参与判断。不同文档的排版差异仍会造成漏检或误检，评测报告列出了这些误差。
 
@@ -86,11 +86,11 @@ pip install -e ".[test]"
 镜像内置 `allmarkdown` 命令行。把要转换的目录挂载进容器，参数里使用挂载后的路径：
 
 ```bash
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/文件.pdf -o /data/out
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/docs -o /data/markdown
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/文件.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/docs -o /data/markdown
 ```
 
-镜像标签跟随发布版本（`0.0.1`、`v0.0.1`，另有 `sha-<commit>`）。若 `docker pull` 被拒绝，需在仓库的 Packages 设置里把该镜像可见性改为 Public。也可以本地构建：
+镜像标签跟随发布版本（`0.0.2`、`v0.0.2`，另有 `sha-<commit>`）。若 `docker pull` 被拒绝，需在仓库的 Packages 设置里把该镜像可见性改为 Public。也可以本地构建：
 
 ```bash
 docker build -t allmarkdown .
@@ -108,6 +108,12 @@ allmarkdown ./docs -o ./markdown
 
 # 查看帮助
 allmarkdown --help
+
+# 查看版本号
+allmarkdown --version
+
+# 模块入口，等价于命令行脚本
+python -m allmarkdown 文件.pdf
 ```
 
 命令行参数：
@@ -115,6 +121,7 @@ allmarkdown --help
 | 参数 | 说明 |
 | --- | --- |
 | `input` | 输入文件或目录路径（必填） |
+| `--version` | 显示版本号并退出 |
 | `-o`, `--output-dir` | 输出目录；单文件默认与源文件同目录，目录输入默认就地输出 |
 | `--add-toc` | 生成带 GitHub 锚点的目录 |
 | `--keep-original-toc` | 保留 docx 中原有的 Word 自动目录（默认跳过） |

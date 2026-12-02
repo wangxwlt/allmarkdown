@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import __version__
 from .core import convert_all, convert_to_md
 
 
@@ -13,6 +14,7 @@ def main(argv=None) -> int:
         description="Convert docx / pdf / xlsx / xls / txt files to Markdown",
     )
     parser.add_argument("input", help="Input file or directory path")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("-o", "--output-dir", help="Output directory; defaults to the source file's directory")
     parser.add_argument("--add-toc", action="store_true", help="Generate a table of contents with GitHub anchors")
     parser.add_argument("--keep-original-toc", action="store_true", help="Keep the original Word auto-generated TOC in docx")

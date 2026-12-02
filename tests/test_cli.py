@@ -2,6 +2,7 @@
 
 import pytest
 
+import allmarkdown
 import allmarkdown.cli as cli
 
 
@@ -10,6 +11,15 @@ def test_help_exits_zero(capsys):
         cli.main(["--help"])
     assert exc.value.code == 0
     assert "Convert docx / pdf / xlsx / xls / txt" in capsys.readouterr().out
+
+
+def test_version_exits_zero(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--version"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "allmarkdown" in out
+    assert allmarkdown.__version__ in out
 
 
 def test_missing_path_errors(capsys):

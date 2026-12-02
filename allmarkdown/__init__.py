@@ -8,7 +8,7 @@ from .core import SUPPORTED_EXTENSIONS, convert_all, convert_to_md
 try:
     __version__ = _version("allmarkdown")
 except PackageNotFoundError:
-    __version__ = "0.0.1"
+    __version__ = "0.0.2"
 
 __all__ = [
     "SUPPORTED_EXTENSIONS",
