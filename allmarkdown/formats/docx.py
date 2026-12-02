@@ -4,8 +4,9 @@ import re
 from pathlib import Path
 
 from ..common import (
-    _build_doc_title, _build_heading_levels, _norm_heading, _numbering_signature,
-    _strip_toc_page, _table_to_md,
+    ContentBlock, _DocStats, _body_baseline, _build_doc_title, _build_heading_levels, _is_annex_boundary,
+    _is_sentence_form, _norm_heading, _numbering_signature, _render_content_blocks, _strip_toc_page,
+    _table_to_md,
 )
 from ..core import register
 
@@ -328,9 +329,10 @@ def _parse_toc_field_entries(blocks):
     1-based levels of _build_heading_levels; entries without a TOC style are treated as level 1.
     """
     entries = []
-    for kind, block, is_toc in blocks:
-        if kind != "para" or not is_toc:
+    for item in blocks:
+        if item.kind != "paragraph" or not item.metadata.get("is_toc"):
             continue
+        block = item.source
         text = block.text.strip()
         if not text:
             continue
@@ -387,21 +389,60 @@ def _para_visual_meta(para) -> dict:
     }
 
 
+_HEADING_NAME_PREFIXES = ("heading", "\u6807\u9898")
+
+
 def _heading_level(style) -> int | None:
     """Infer the heading level from a paragraph style (1-based: Heading 1=1, Heading 2=2...); return None for non-headings.
 
     Use the display name style.name rather than style_id: docx produced by third-party tools may
     rewrite the built-in style's style_id to a short ID (e.g. '1'/'2'), but the name stays
-    'Heading 1'/'heading 1'. The output adds 1 to get H2/H3, aligned with manual-numbering
-    inference and the body-heading levels of txt/pdf.
+    'Heading 1'/'heading 1'. Localized Word stores the display name in the document language
+    ('\u6807\u9898 1' for Chinese), so both spellings are accepted. A custom style based on a
+    Heading style inherits its level, which is how most house templates define section styles.
+    The output adds 1 to get H2/H3, aligned with manual-numbering inference and the
+    body-heading levels of txt/pdf.
     """
-    if style is None:
+    seen = 0
+    current = style
+    while current is not None and seen < 5:
+        name = (current.name or "").strip().lower()
+        for prefix in _HEADING_NAME_PREFIXES:
+            if name.startswith(prefix):
+                suffix = name[len(prefix):].strip()
+                if suffix.isdigit():
+                    return int(suffix)
+        current = current.base_style
+        seen += 1
+    return None
+
+
+def _visual_heading_level(meta, body_size, text, top_level, stats) -> int | None:
+    """Fallback for documents that never apply Heading styles: a short emphasized line set
+    larger than the body text is a heading even without a style or a number.
+
+    Word files exported by generators, WPS or PDF-to-docx converters routinely drop the
+    Heading styles and keep only the visual formatting. The gate stays narrow (bold, a size in
+    a higher cluster than the body, one non-sentence line shorter than a typical body line) so
+    emphasized body phrases and cover banners are not promoted. "Higher size" is the document's
+    own typographic rank (see _size_ranks), so a 9pt memo and an 18pt report each get the step
+    that fits their layout; "shorter than a typical body line" comes from its line-length
+    distribution.
+    """
+    if not isinstance(meta, dict) or not meta.get("bold"):
         return None
-    name = (style.name or "").strip().lower()
-    if not name.startswith("heading"):
+    size = meta.get("size")
+    if not size:
         return None
-    suffix = name[len("heading"):].strip()
-    return int(suffix) if suffix.isdigit() else None
+    if stats.size_rank(size) is not None:
+        if not stats.is_larger(size):
+            return None
+    elif not body_size or size < body_size * 1.1:
+        return None
+    t = (text or "").strip()
+    if not t or stats.is_long(t) or _is_sentence_form(t):
+        return None
+    return top_level if top_level is not None else 1
 
 
 @register(".docx")
@@ -472,15 +513,21 @@ def convert(file_path: Path, **options) -> str:
                     is_toc = True
                 if has_end:
                     in_toc = False
-            blocks.append(("para", para, is_toc))
+            blocks.append(ContentBlock(
+                kind="paragraph", text=para.text,
+                metadata={"is_toc": is_toc}, source=para,
+            ))
         elif child.tag == qn('w:tbl'):
-            blocks.append(("table", Table(child, doc), in_toc))
+            blocks.append(ContentBlock(
+                kind="table", metadata={"is_toc": in_toc}, source=Table(child, doc),
+            ))
 
     # First pass: collect manual-numbering signatures (auto-numbered and Heading-styled paragraphs are excluded from signature inference)
     paras = []
-    for kind, block, is_toc in blocks:
-        if kind != "para" or is_toc:
+    for item in blocks:
+        if item.kind != "paragraph" or item.metadata.get("is_toc"):
             continue
+        block = item.source
         num_id, _ = _get_num_info(block)
         if num_id is not None:
             continue
@@ -496,31 +543,50 @@ def convert(file_path: Path, **options) -> str:
         paras.append((clean, sig, _para_visual_meta(block)))
     toc_entries = _parse_toc_field_entries(blocks)
     levels = _build_heading_levels(paras, toc_entries=toc_entries)
+    _, body_size = _body_baseline(paras)
+    # Statistics for the style-less fallback are measured per region: an annex (附则/附件) is often
+    # set a step smaller than the body, so a document-wide baseline would report body text as
+    # "larger than body" whenever the annexes carry more characters than the body does.
+    region_bounds = [i for i, (text, sig, _m) in enumerate(paras) if _is_annex_boundary(text, sig)]
+    region_starts = [0] + region_bounds
+    region_stats, region_body_size = [], []
+    for a, start in enumerate(region_starts):
+        end = region_bounds[a] if a < len(region_bounds) else len(paras)
+        region_stats.append(_DocStats.from_paras(paras[start:end]))
+        _font, _size = _body_baseline(paras[start:end])
+        region_body_size.append(_size if _size is not None else body_size)
+
+    def _region_of(index):
+        return max(a for a, start in enumerate(region_starts) if start <= index)
+    top_level = next((lv for lv in levels if lv is not None), None)
 
     # Second pass: output in order
     counters = {}
     # Document title: the first non-empty Title-styled paragraph, otherwise fall back to the file name
     doc_title_block = None
-    for _kind, _block, _is_toc in blocks:
-        if _kind != "para" or _is_toc:
+    for item in blocks:
+        if item.kind != "paragraph" or item.metadata.get("is_toc"):
             continue
+        _block = item.source
         _sname = (_block.style.name or "").strip() if _block.style is not None else ""
         if _sname.lower() == "title" and _block.text.strip():
             doc_title_block = _block
             break
-    out = [_build_doc_title(doc_title_block.text if doc_title_block else None, file_path)]
+    out = [ContentBlock(
+        kind="markdown",
+        markdown=_build_doc_title(doc_title_block.text if doc_title_block else None, file_path),
+    )]
     idx = 0
-    for kind, block, is_toc in blocks:
-        if is_toc:
+    for item in blocks:
+        if item.metadata.get("is_toc"):
             continue
+        block = item.source
         if block is doc_title_block:
             continue
-        if kind == "table":
+        if item.kind == "table":
             md = _table_to_md([_row_texts(row, fill_h, fill_v) for row in block.rows])
             if md:
-                out.append("")
-                out.append(md)
-                out.append("")
+                out.append(ContentBlock(kind="rendered", markdown=f"\n{md}\n"))
             continue
 
         para = block
@@ -572,13 +638,13 @@ def convert(file_path: Path, **options) -> str:
         tb = _extract_textbox_text(para)
 
         if not full:
-            out.append(tb if tb else "")
+            out.append(ContentBlock(kind="markdown", markdown=tb if tb else ""))
             continue
         if text == file_path.stem:
             continue
 
         if level is not None:
-            out.append(f"{'#' * (level + 1)} {full}")
+            out.append(ContentBlock(kind="heading", text=full, level=level))
         else:
             # Only manual-numbered paragraphs (empty numPr) participate in the levels index mapping, matching the first-pass collection condition
             if num_id is None:
@@ -586,12 +652,16 @@ def convert(file_path: Path, **options) -> str:
                 idx += 1
             else:
                 lvl = None
+            if lvl is None and num_id is None and not _numbering_signature(text):
+                region = _region_of(idx - 1)
+                lvl = _visual_heading_level(_para_visual_meta(para), region_body_size[region], text,
+                                            top_level, region_stats[region])
             if lvl is not None:
-                out.append(f"{'#' * (lvl + 1)} {full}")
+                out.append(ContentBlock(kind="heading", text=full, level=lvl))
             else:
-                out.append(full)
+                out.append(ContentBlock(kind="markdown", markdown=full))
 
         if tb:
-            out.append(tb)
+            out.append(ContentBlock(kind="markdown", markdown=tb))
 
-    return "\n".join(out)
+    return _render_content_blocks(out)

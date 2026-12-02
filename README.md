@@ -1,60 +1,60 @@
 # allmarkdown
 
 [![CI](https://github.com/wangxwlt/allmarkdown/actions/workflows/test.yml/badge.svg)](https://github.com/wangxwlt/allmarkdown/actions/workflows/test.yml)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE)
+[![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL%20v3%20or%20later-blue.svg)](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 
 > [中文版点击这里](https://github.com/wangxwlt/allmarkdown/blob/main/README.zh-CN.md)
 
 A command-line tool and Python library that converts `docx` / `pdf` / `xlsx` / `xls` / `txt` files to Markdown in one step.
 
-Deeply optimized for Chinese documents: automatically recognizes numbering such as 「第X条 / 第一章 / 1.1」 and restores them as Markdown heading levels, escapes table pipes and line breaks correctly, and faithfully reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
+Optimized for Chinese documents: it recognizes numbering such as 「第X条 / 第一章 / 1.1」 and restores them as Markdown heading levels, escapes table pipes and line breaks, and reproduces PDF bold/italic/bold-italic as `**` / `*` / `***`.
 
 ## Why allmarkdown
 
-On 24 documents (9 synthetic + 15 real) compared with markitdown / pandoc / anydoc:
+On the 26 samples in this report (9 synthetic + 17 real), compared with markitdown / pandoc / anydoc:
 
 | Metric | allmarkdown | markitdown | pandoc | anydoc |
 | --- | --- | --- | --- | --- |
-| Heading F1 | **0.93** | 0.05 | 0.07 | 0.52 |
-| Heading recall | **0.99** | 0.02 | 0.03 | 0.81 |
-| Table F1 | **0.78** | 0.19 | 0.67 | 0.43 |
+| Heading F1 | **0.969** | 0.064 | 0.139 | 0.054 |
+| Table F1 | **0.889** | 0.244 | 0.933 | 0.704 |
 | Content fidelity | **26/26** | 14/26 | 15/19 | 17/23 |
 
-allmarkdown is the only tool that fully reproduces heading levels, inline styles, table structure, and links, and it recognizes nearly every heading (recall 0.99).
+In this evaluation's 26 content-fidelity checks, allmarkdown passes all of them (the checks only cover preset items in 5 synthetic samples and do not mean any document converts losslessly); on this evaluation set, heading precision is 0.973 and recall is 0.965.
 
-> Content-fidelity totals use different denominators per tool: pandoc (no pdf/xls) and anydoc (no txt) are scored only on the formats they can convert. The benchmark is written by the allmarkdown developers and favors allmarkdown; treat it as a reproducible reference, not a neutral third-party evaluation.
+> Note on denominators: content fidelity is scored only on formats a tool can convert in this evaluation (pandoc has no pdf/xls reader, anydoc has no txt reader). Semantic recognition follows the same rule — an unsupported format is excluded from the denominator, but a format declared supported that then fails to convert is counted as a miss; the report lists the actual number of scored files per tool. For example, pandoc's table F1=0.933 covers only 7 of 14 scored files because it does not process PDF. The evaluation was designed and run by the allmarkdown developers, and the samples and rules relate to the project's optimization direction, so the results should be read as a reference under this sample set and these rules — not a third-party conclusion, and not generalizable to all documents.
 
-See the full report (format support matrix, per-sample metrics, runtime) in [docs/benchmark.md](https://github.com/wangxwlt/allmarkdown/blob/main/docs/benchmark.md).
+See the full report (format support matrix, per-sample metrics, input throughput) in [docs/benchmark.md](https://github.com/wangxwlt/allmarkdown/blob/main/docs/benchmark.md).
 
 ## Background
 
-Large language models (LLMs) process input more efficiently when it is in Markdown, and heading levels are among the most important information in a structured document—they enable document chunking and precise information extraction. However, existing document-to-Markdown tools generally cannot recognize and preserve heading levels well, which motivated the development of allmarkdown.
+Large language models (LLMs) often take Markdown as input, and heading levels enable document chunking and information extraction. allmarkdown focuses on preserving document structure as far as possible: besides reading the structure a format already provides, it also infers heading levels from numbering patterns, paragraph position, and layout cues. It adapts to chapter numbering in Chinese regulations, standards, and technical documents while keeping whatever structural information each format exposes.
 
-allmarkdown extracts headings on the principle of "prefer false positives over misses": an extra recognized heading can be corrected afterwards, but a missed heading is hard to discover.
+Heading recognition is heuristic inference: the goal is to recall real headings while limiting how often body text and list items are mistaken for headings; numbering, short-line shape, surrounding levels, and layout evidence all contribute. Layout differences between documents still cause misses or false positives, and the evaluation report lists these errors.
 
 ## Features
 
-- Full coverage of 5 formats: docx, pdf, xlsx, xls, txt
-- Semantic heading levels: Chinese structural words (第X条, 第X章), English structural words (Article N), decimal numbering (1.1), and list numbering (一、 / （1） / 1、) are automatically mapped to `#` / `##` / `###`
-- Table escaping: pipe `|` and line break `<br>` handled correctly; merged cells support multiple fill strategies
-- PDF rich text: bold / italic / bold-italic, two-column layout, header filtering
+- Supports five input formats: docx, pdf, xlsx, xls, txt; see the table below for per-format details and limits
+- Cross-format heading inference: shared numbering recognition and relative-level inference covering Chinese structural words, English structural words, and common numeric/alphabetic/Roman numbering; format adapters then combine native heading styles, paragraph position, or PDF font size, weight, and layout cues
+- Table output: Word and spreadsheet files are read from native tables/cells; PDF tables are located from ruling lines, text alignment, and cell geometry, with structural cleanup for columns, continued tables, and merged headers. Pipes and cell line breaks are escaped in Markdown tables; merged cells in DOCX tables support selectable fill strategies
+- Format preservation: DOCX and PDF support inline styles such as bold and italic; DOCX external hyperlinks keep their URLs; PDF supports two-column text reconstruction and repeated header/footer filtering
 - Concise CLI and programmable API
 
 ## Current scope
 
-- **Target**: the first release targets ordinary documents, with dedicated optimization for heading-level inference.
-- **Not yet covered**: special formats such as images, code blocks, math formulas, and block quotes are not handled with dedicated logic, and OCR is not supported yet. These will be improved based on feedback in future releases.
-- **Testing & feedback**: allmarkdown has been tested on hundreds of files, but real-world documents vary far beyond that coverage. Bug reports and feedback are very welcome and will drive future improvements.
+- **Headings and tables depend on document structure**: DOCX/Excel expose in-file structure; PDF relies on an extractable text layer and page graphics, so heading and table recognition are layout heuristics and do not guarantee coverage of every layout.
+- **Images and OCR**: text is not recognized from images, and scanned PDFs are not OCR-converted. Images in a page are not fully exported as Markdown image content.
+- **Code and formulas**: DOCX `VerbatimChar` inline-code styling can be emitted as backticks; general code blocks, formulas, and block quotes have no dedicated structural conversion support.
+- **Testing scope**: the public benchmark is a limited sample set and in particular does not represent all scanned files, borderless PDF tables, complex multi-column layouts, or corrupted files. Reproducible samples and bug reports are welcome.
 
 ## Supported formats
 
 | Format | Dependency | Description |
 | --- | --- | --- |
 | docx | python-docx | Paragraphs, headings, tables, rich text, hyperlinks |
-| pdf | pymupdf | Text, rich text, two columns, header filtering |
-| xlsx | openpyxl | Multiple sheets, merged cells, formula values |
-| xls | xlrd | Legacy binary spreadsheet |
+| pdf | pymupdf | Text and inline styles from a text layer, two-column reconstruction, repeated header/footer filtering, table detection from page geometry cues; no OCR |
+| xlsx | openpyxl | Multiple sheets, cell values; formulas are read as their computed values (the file must have saved values) |
+| xls | xlrd | Legacy binary spreadsheets with their sheets and cells |
 | txt | none | Heading-level inference |
 
 > The legacy binary `.doc` format is not supported yet. To convert such files, first save them as `.docx` with Word/WPS, then convert.
@@ -96,7 +96,7 @@ Command-line arguments:
 | `-o`, `--output-dir` | Output directory; for a single file defaults to the source file's directory, for a directory defaults to in-place output |
 | `--add-toc` | Generate a table of contents with GitHub anchors |
 | `--keep-original-toc` | Keep the original Word auto-generated TOC in docx (skipped by default) |
-| `--fill-merged-cells` | Merged-cell fill strategy: `v` (default, fill vertically and leave horizontal blank), `h` (fill horizontally and leave vertical blank), `both` (fill all), `none` (blank all) |
+| `--fill-merged-cells` | Merged-cell fill strategy for DOCX tables: `v` (default, fill vertically and leave horizontal blank), `h` (fill horizontally and leave vertical blank), `both` (fill all), `none` (blank all); has no effect on xls/xlsx |
 | `--force` | Force re-conversion, ignoring the cache |
 
 ## Python API
@@ -117,7 +117,7 @@ for r in results:
         print(r["file_path"])
 ```
 
-`convert_to_md(file_path, output_dir=None, add_toc=False, keep_original_toc=False, fill_merged_cells="v")` returns `(md_path, md_content)`, where `md_path` is the output file path (the source file path when `output_dir` is omitted) and `md_content` is the Markdown text:
+`convert_to_md(file_path, output_dir=None, add_toc=False, keep_original_toc=False, fill_merged_cells="v")` returns `(md_path, md_content)`: when `output_dir` is given, `md_path` is the written Markdown file; when it is omitted, no file is written and `md_path` is only the source path echoed back, not an output path. `md_content` is the Markdown text:
 
 | Argument | Description |
 | --- | --- |
@@ -125,7 +125,7 @@ for r in results:
 | `output_dir` | Output directory; when omitted, no file is written and only the content is returned |
 | `add_toc` | Generate a table of contents with GitHub anchors |
 | `keep_original_toc` | Keep the original Word auto-generated TOC in docx (skipped by default) |
-| `fill_merged_cells` | Merged-cell fill strategy: `none` / `h` / `v` / `both` (default `v`) |
+| `fill_merged_cells` | Merged-cell fill strategy for DOCX tables: `none` / `h` / `v` / `both` (default `v`); has no effect on xls/xlsx |
 
 `convert_all(input_dir, output_dir=None, force_reconvert=False, add_toc=False, keep_original_toc=False, fill_merged_cells="v", progress_callback=None)` returns `[{file_path, abs_path, md_content, error}, ...]`:
 
@@ -136,11 +136,11 @@ for r in results:
 | `force_reconvert` | Force re-conversion, ignoring the cache |
 | `add_toc` | Generate a table of contents with GitHub anchors |
 | `keep_original_toc` | Keep the original Word auto-generated TOC in docx |
-| `fill_merged_cells` | Merged-cell fill strategy: `none` / `h` / `v` / `both` |
+| `fill_merged_cells` | Merged-cell fill strategy for DOCX tables: `none` / `h` / `v` / `both`; has no effect on xls/xlsx |
 | `progress_callback` | Progress callback with signature `(msg, current, total)` |
 
 Where `error` being `None` means the conversion succeeded.
 
 ## License
 
-[AGPL-3.0](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE). Free for personal use; commercial use or distribution of derivative works must also be open-sourced under AGPL-3.0.
+[AGPL-3.0-or-later](https://github.com/wangxwlt/allmarkdown/blob/main/LICENSE). You may use, modify and distribute this software, including commercially, as long as you comply with the AGPL: conveying the software or a modified version, or making a modified version available to others over a network, requires offering the corresponding source under the same license (see sections 5 and 13 of the license text). The full terms are in the LICENSE file.

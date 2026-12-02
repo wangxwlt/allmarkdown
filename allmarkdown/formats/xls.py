@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ..common import _table_to_md
+from ..common import _build_doc_title, _render_heading, _sheet_rows_to_markdown
 from ..core import register
 
 
@@ -14,19 +14,18 @@ def convert(file_path: Path, **options) -> str:
         raise ImportError("xlrd is not installed; run: pip install xlrd")
 
     wb = xlrd.open_workbook(str(file_path))
-    lines = [f"# {file_path.stem}\n"]
+    lines = [_build_doc_title(None, file_path), ""]
 
     for sheet in wb.sheets():
-        lines.append(f"## {sheet.name}\n")
-        rows = []
-        for row_idx in range(sheet.nrows):
-            cells = [str(sheet.cell_value(row_idx, col_idx))
-                     for col_idx in range(sheet.ncols)]
-            if all(c.strip() == "" for c in cells):
-                continue
-            rows.append(cells)
-        if rows:
-            lines.append(_table_to_md(rows))
+        lines.append(_render_heading(sheet.name, 1))
+        lines.append("")
+        rows = (
+            [sheet.cell_value(row_idx, col_idx) for col_idx in range(sheet.ncols)]
+            for row_idx in range(sheet.nrows)
+        )
+        table = _sheet_rows_to_markdown(rows)
+        if table:
+            lines.append(table)
         lines.append("")
 
     return "\n".join(lines)

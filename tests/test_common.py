@@ -12,7 +12,10 @@ from allmarkdown.common import (
     _dot_kind,
     _extract_toc_entries,
     _infer_heading_levels,
+    _HEADING_EVIDENCE_MIN,
+    _heading_evidence,
     _is_annex_boundary,
+    _DocStats,
     _is_emphasized,
     _is_sentence_continuation,
     _is_sentence_form,
@@ -49,8 +52,12 @@ def test_numbering_signature_more():
     assert _numbering_signature("A.1.1 细节") == "enum:letter_num:2"
     assert _numbering_signature("a. 概述") == "enum:letter"
     assert _numbering_signature("(a) 概述") == "enum:letter_paren"
-    assert _numbering_signature("I. 概述") == "enum:roman"
-    assert _numbering_signature("(I) 概述") == "enum:roman_paren"
+    # One-character Roman numerals are indistinguishable from letter labels, so they read as letters
+    # and a region that also uses multi-character Roman numerals folds them back into the Roman family.
+    assert _numbering_signature("I. 概述") == "enum:letter"
+    assert _numbering_signature("(I) 概述") == "enum:letter_paren"
+    assert _numbering_signature("II. 概述") == "enum:roman"
+    assert _numbering_signature("(III) 概述") == "enum:roman_paren"
     assert _numbering_signature("（一）背景") == "enum:cjk_paren"
     assert _numbering_signature("1. 概述") == "num:0:dot"
     assert _numbering_signature("1．概述") == "num:0:dotf"
@@ -157,11 +164,60 @@ def test_is_emphasized():
     assert _is_emphasized({"bold": True}, body_font, body_size) is True
     assert _is_emphasized({"italic": True}, body_font, body_size) is True
     assert _is_emphasized({"size": 10}, body_font, body_size) is False
-    assert _is_emphasized({"size": 20}, body_font, body_size) is False
+    # Text far larger than the body is no longer demoted by size alone: a cover/watermark banner
+    # is excluded by region, not by a ratio, and the largest size in a paper is its own title.
+    assert _is_emphasized({"size": 20}, body_font, body_size) is True
     assert _is_emphasized({"font": "Arial"}, body_font, body_size) is True
     assert _is_emphasized({"size": 14}, body_font, body_size) is True
     assert _is_emphasized(None, body_font, body_size) is None
     assert _is_emphasized({}, body_font, body_size) is None
+
+
+def test_size_rank_clusters():
+    """Font sizes are ranked by cluster, not by ratio: a document set in one size has no size evidence."""
+    uniform = _DocStats.from_paras([("x" * 40, None, {"size": 10.0})] * 10)
+    assert uniform.is_larger(10.0) is False
+    assert uniform.is_smaller(10.0) is False
+
+    ranked = _DocStats.from_paras(
+        [("x" * 40, None, {"size": 10.0})] * 30
+        + [("x" * 40, None, {"size": 14.0})] * 3
+        + [("x" * 40, None, {"size": 8.0})] * 3)
+    assert ranked.is_larger(14.0) is True
+    assert ranked.is_smaller(8.0) is True
+    assert ranked.is_larger(10.0) is False
+
+    # A size no text uses is ranked against the clusters, not treated as unknown.
+    assert ranked.size_rank(13.0) == 2
+
+    # A stray size within one typographic step of its neighbour is folded into it: 9.8 is a
+    # rounding artefact of the 10pt text, not a rank of its own.
+    stray = _DocStats.from_paras([("x" * 40, None, {"size": 10.0})] * 50 + [("x", None, {"size": 9.8})])
+    assert stray.is_smaller(9.8) is False
+
+    # A rare size set clearly apart is a rank of its own however little text carries it: that is
+    # how a paper sets its title over a 10pt body, and how a cover banner is set. Folding by
+    # character share alone would erase exactly those ranks.
+    rare_high = _DocStats.from_paras(
+        [("x" * 40, None, {"size": 10.0})] * 50
+        + [("x" * 40, None, {"size": 14.0})] * 5
+        + [("x" * 20, None, {"size": 20.0})])
+    assert rare_high.is_larger(20.0) is True
+    assert rare_high.size_share(20.0) < 0.02
+    assert rare_high.size_share(10.0) > 0.5
+
+
+def test_heading_evidence_rare_size_rank():
+    """A rare rank counts as a font step only when another signal corroborates the line."""
+    stats = _DocStats.from_paras(
+        [("x" * 40, None, {"size": 10.0})] * 50 + [("x" * 40, None, {"size": 14.0})] * 5)
+    banner = {"size": 20.0}
+    score, signals = _heading_evidence("Some Banner Text", None, banner, {"stats": stats})
+    assert "larger_font" not in signals
+    assert score < _HEADING_EVIDENCE_MIN
+    score, signals = _heading_evidence("Some Banner Text", None, {"size": 20.0, "bold": True},
+                                       {"stats": stats})
+    assert "larger_font" in signals
 
 
 def test_refine_by_visual():
@@ -175,7 +231,10 @@ def test_refine_by_visual():
 
 def test_is_annex_boundary():
     assert _is_annex_boundary("附录A", "struct:annex") is True
-    assert _is_annex_boundary("附录A 说明", "struct:annex") is False
+    assert _is_annex_boundary("附录A 说明", "struct:annex") is True
+    assert _is_annex_boundary("附件1 技术要求", "struct:annex") is True
+    assert _is_annex_boundary("ANNEX I ESSENTIAL REQUIREMENTS", "struct:annex") is True
+    assert _is_annex_boundary("附件1规定了应当提交的材料。", "struct:annex") is False
     assert _is_annex_boundary("第一章", "struct:章") is False
 
 

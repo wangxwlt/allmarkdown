@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ..common import _table_to_md
+from ..common import _build_doc_title, _render_heading, _sheet_rows_to_markdown
 from ..core import register
 
 
@@ -14,22 +14,20 @@ def convert(file_path: Path, **options) -> str:
         raise ImportError("openpyxl is not installed; run: pip install openpyxl")
 
     wb = load_workbook(str(file_path), data_only=True)
-    lines = [f"# {file_path.stem}\n"]
+    lines = [_build_doc_title(None, file_path), ""]
 
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
-        lines.append(f"## {sheet_name}\n")
+        lines.append(_render_heading(sheet_name, 1))
+        lines.append("")
         if ws.max_row == 0:
             continue
 
-        rows = []
-        for row in ws.iter_rows(min_row=1, max_row=ws.max_row, values_only=True):
-            cells = ["" if c is None else str(c) for c in row]
-            if all(c == "" for c in cells):
-                continue
-            rows.append(cells)
-        if rows:
-            lines.append(_table_to_md(rows))
+        table = _sheet_rows_to_markdown(
+            ws.iter_rows(min_row=1, max_row=ws.max_row, values_only=True)
+        )
+        if table:
+            lines.append(table)
         lines.append("")
 
     wb.close()

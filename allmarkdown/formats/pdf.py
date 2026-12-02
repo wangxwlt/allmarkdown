@@ -12,8 +12,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..common import (
-    _body_baseline, _build_doc_title, _build_heading_levels,
-    _is_sentence_form, _numbering_signature, _table_to_md,
+    ContentBlock, _HEADING_EVIDENCE_MIN, _body_baseline, _build_doc_title,
+    _build_heading_levels, _has_heading_number_prefix, _has_inline_emphasis,
+    _has_structural_heading_role, _heading_evidence, _is_annex_boundary,
+    _DocStats, _is_number_only_heading_label, _is_sentence_form, _numbering_signature,
+    _render_content_blocks, _table_to_md,
 )
 from ..core import register
 
@@ -91,6 +94,7 @@ def _format_words_meta(words, spans) -> tuple[str, dict | None]:
     parts = []
     group, group_fmt = [], (False, False)
     meta = None
+    bold_chars = italic_chars = total_chars = 0
     for w in words:
         cx = (w[0] + w[2]) / 2
         cy = (w[1] + w[3]) / 2
@@ -105,6 +109,12 @@ def _format_words_meta(words, spans) -> tuple[str, dict | None]:
                     'size': span[7] if len(span) > 7 else None,
                     'bold': span[4], 'italic': span[5],
                 })
+        n = len(w[4])
+        total_chars += n
+        if fmt[0]:
+            bold_chars += n
+        if fmt[1]:
+            italic_chars += n
         if group and fmt != group_fmt:
             parts.append(_wrap(" ".join(group), *group_fmt))
             group = []
@@ -112,6 +122,17 @@ def _format_words_meta(words, spans) -> tuple[str, dict | None]:
         group_fmt = fmt
     if group:
         parts.append(_wrap(" ".join(group), *group_fmt))
+    # Emphasis is a property of the whole line, not of its first word: legal headings are often
+    # "number + emphasized title" ("7. **Application to devices in Classes IIa**") or
+    # "number + italic title" ("12.8. *Protection against ...*"), where the numbering label itself
+    # is set upright. Judging by the first word alone would classify every such heading as plain
+    # body text. A line counts as bold/italic only when most of its characters are, so an inline
+    # emphasized phrase inside a body paragraph does not turn the paragraph into a heading.
+    if meta is not None and total_chars:
+        if bold_chars / total_chars >= 0.6:
+            meta['bold'] = True
+        if italic_chars / total_chars >= 0.6:
+            meta['italic'] = True
     return " ".join(parts).strip(), meta
 
 
@@ -186,13 +207,14 @@ def _detect_gutters(words, page_width, bin_width=3.0):
 
 
 def _rebuild_lines(page, spans, y_threshold=8.0,
-                   skip_rects=None, tables=None, skip_line_ids=None) -> list[tuple[str, bool, str, dict | None]]:
+                   skip_rects=None, tables=None, skip_line_ids=None, figure_rects=None) -> list[ContentBlock]:
     """Rebuild visual lines per page: cluster by y coordinate first, then split into columns by x gaps within each line.
 
     Replaces PyMuPDF get_text("text") line splitting, solving "one visual line split into multiple lines
     due to scattered alignment (large gap between number and title)", and supports two-column documents.
 
-    Returns (line text, is_para_start, formatted markdown, visual metadata). is_para_start means the visual
+    Returns ordered ``ContentBlock`` line records. Text lines carry paragraph/visual metadata;
+    detected tables are atomic rendered blocks. A text line's ``is_paragraph_start`` means the visual
     line is the first line of some block (smallest line_no); heading recognition only happens at paragraph
     starts, avoiding false detection at body line-break starts. Line text is used for heading recognition/
     header filtering, formatted text is only used for body output, visual metadata (font/size/bold/italic)
@@ -205,6 +227,8 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
         and body baseline statistics.
     tables: list of (table bbox, pipe-format md), interleaved with body lines by y.
     spans: this page's span visual info (produced once by _collect_page_text, avoiding repeated extraction).
+    figure_rects: bbox list of graphic blocks; a line lying fully inside one is figure content
+        (diagram labels, chart axes) and is flagged in its metadata so it never becomes a heading.
     """
     words = page.get_text("words")
     if skip_rects:
@@ -241,7 +265,7 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
         ygroups.append(cur)
 
     # Within each line, split into columns by through-white columns (gutters); join words in x order within a column
-    lines = []  # (line top y, line text, is_para_start, formatted markdown, visual metadata, column index)
+    lines = []  # (line top y, kind, line text, is_para_start, markdown, metadata, column index)
     for g in ygroups:
         g.sort(key=lambda w: w[0])
         top_y = g[0][1]
@@ -259,21 +283,52 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
             if not line:
                 continue
             md_line, meta = _format_words_meta(c, spans)
+            if figure_rects and meta is not None:
+                lb = (c[0][0], min(w[1] for w in c), c[-1][2], max(w[3] for w in c))
+                # A line belongs to a graphic region when it mostly lies inside it. Requiring full
+                # containment misses the labels a figure is annotated with -- axis ticks, legend
+                # entries and point labels sit just outside the strokes the region was measured
+                # from -- while a long body line that merely crosses an embedded image covers only
+                # a small fraction of its own area and is left as prose.
+                if _line_inside_rect(lb, figure_rects):
+                    meta['figure'] = True
             first_w = c[0]
             is_para_start = first_w[6] == block_first_line.get(first_w[5], first_w[6])
             col_idx = _col_index(c, gutters)
-            lines.append((top_y, line, is_para_start, md_line, meta, col_idx))
+            if meta is not None:
+                # Geometry is kept on the line so the heading evidence table can measure vertical
+                # spacing and centring per paragraph instead of re-extracting page coordinates.
+                meta['y0'] = min(w[1] for w in c)
+                meta['y1'] = max(w[3] for w in c)
+                meta['x0'] = c[0][0]
+                meta['x1'] = c[-1][2]
+                meta['page'] = page.number
+                meta['col'] = col_idx
+                meta['page_w'] = page.rect.width
+                if col_idx == 1:
+                    meta['col_x0'], meta['col_x1'] = 0.0, gutters[0]
+                elif col_idx == 2:
+                    meta['col_x0'], meta['col_x1'] = gutters[-1], page.rect.width
+                else:
+                    meta['col_x0'], meta['col_x1'] = 0.0, page.rect.width
+            lines.append((top_y, "text", line, is_para_start, md_line, meta, col_idx))
     for bbox, table_md in (tables or []):
         col_idx = _bbox_col_index(bbox[0], bbox[2], gutters)
-        lines.append((bbox[1], "", False, table_md, None, col_idx))
+        lines.append((bbox[1], "rendered", "", False, table_md, {"bbox": bbox}, col_idx))
     # Two-column documents sort by "column first" (cross/left/right), avoiding left/right column lines
     # interleaving by y causing a left-column heading and right-column body continuation to be wrongly joined;
     # single-column documents keep pure y ordering.
     if gutters:
-        lines.sort(key=lambda item: (item[5], item[0]))
+        lines.sort(key=lambda item: (item[6], item[0]))
     else:
         lines.sort(key=lambda item: item[0])
-    return [(text, is_start, md, meta) for _y, text, is_start, md, meta, _ci in lines]
+    return [
+        ContentBlock(
+            kind=kind, text=text, is_paragraph_start=is_start, markdown=md,
+            metadata=meta or {},
+        )
+        for _y, kind, text, is_start, md, meta, _ci in lines
+    ]
 
 
 def _col_index(c, gutters) -> int:
@@ -380,8 +435,9 @@ def _detect_margin_lines(lines_by_page, page_count, min_ratio=0.8):
     (for matching/filtering by text).
     """
     threshold = max(2, int(page_count * min_ratio))
-    top_windows = [[text for text, _, _, _ in page[:_MARGIN_WINDOW]] for page in lines_by_page]
-    bottom_windows = [[text for text, _, _, _ in page[-_MARGIN_WINDOW:]] for page in lines_by_page]
+    text_pages = [[block.text for block in page if block.kind == "text"] for page in lines_by_page]
+    top_windows = [page[:_MARGIN_WINDOW] for page in text_pages]
+    bottom_windows = [page[-_MARGIN_WINDOW:] for page in text_pages]
     header_specs = _collect_margin_patterns(top_windows, threshold)
     footer_specs = _collect_margin_patterns(bottom_windows, threshold)
     return header_specs, footer_specs
@@ -580,6 +636,139 @@ def _flatten_subheaders(rows: list[list[str]]) -> list[list[str]]:
     return out
 
 
+_FIGURE_MIN_AREA = 20000.0  # pt^2: smallest graphic block treated as a non-text region
+_FIGURE_MAX_PAGE_RATIO = 0.45  # a cluster larger than this is page furniture, not a figure
+_FIGURE_JOIN_PAD = 4.0  # pt: strokes of one figure are drawn separately, so neighbours this close join
+_GRID_MIN_X = 3  # distinct vertical rule positions before a cluster reads as a table grid
+_GRID_MIN_Y = 3  # distinct horizontal rule positions before a cluster reads as a table grid
+
+
+def _rects_close(a, b, pad) -> bool:
+    """Whether two (x0, y0, x1, y1) boxes touch or lie within `pad` of each other.
+
+    PyMuPDF's Rect.intersects reports False for degenerate boxes, and figure strokes are exactly
+    that (a rule has zero height, a tick has zero width), so the overlap test is done numerically.
+    """
+    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0]
+                or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+
+
+def _stroke_geom(item):
+    """Return (bbox, vertical rule positions, horizontal rule positions, curved) for one drawing item."""
+    if item[0] == "l":
+        p1, p2 = item[1], item[2]
+        box = (min(p1.x, p2.x), min(p1.y, p2.y), max(p1.x, p2.x), max(p1.y, p2.y))
+        if abs(p2.y - p1.y) < 0.5:
+            return box, (), (round(p1.y),), False
+        if abs(p2.x - p1.x) < 0.5:
+            return box, (round(p1.x),), (), False
+        return box, (), (), True
+    if item[0] == "re":
+        r = item[1]
+        return (r[0], r[1], r[2], r[3]), (round(r[0]), round(r[2])), (round(r[1]), round(r[3])), False
+    pts = [p for p in item[1:] if hasattr(p, "x")]
+    if not pts:
+        return None, (), (), False
+    box = (min(p.x for p in pts), min(p.y for p in pts),
+           max(p.x for p in pts), max(p.y for p in pts))
+    return box, (), (), True
+
+
+def _line_inside_rect(box, rects, ratio=0.6) -> bool:
+    """Whether a text-line box lies mostly inside one of the graphic-region boxes.
+
+    Measured as the share of the line's own area that overlaps the region. A label placed on the
+    axis of a plot overlaps the region's strokes almost entirely, whereas a body line running past
+    a figure only clips it at one end.
+    """
+    lw, lh = box[2] - box[0], box[3] - box[1]
+    if lw <= 0 or lh <= 0:
+        return False
+    area = lw * lh
+    for r in rects:
+        ox = min(box[2], r[2]) - max(box[0], r[0])
+        oy = min(box[3], r[3]) - max(box[1], r[1])
+        if ox > 0 and oy > 0 and (ox * oy) / area >= ratio:
+            return True
+    return False
+
+
+def _detect_figure_rects(page, drawings=None, image_info=None) -> list:
+    """Bboxes of graphic regions whose text is not body prose: table grids and figures.
+
+    A grid-drawn table and a borderless diagram are both built from many small strokes, so
+    find_tables misses them and their text ("3x3 max pool, stride 2") used to be read as a heading.
+    Strokes are clustered by proximity and a cluster is kept only when it reads as a graphic region:
+    an image, a curve/diagonal stroke (plot line, diagram arrow), or a rule lattice (at least three
+    distinct vertical and three distinct horizontal rule positions). A box drawn around a paragraph
+    only has the two border positions in each direction, so boxed body text is left alone and keeps
+    its headings.
+    """
+    if drawings is None:
+        drawings = page.get_drawings()
+    if image_info is None:
+        image_info = page.get_image_info()
+    strokes = []
+    for d in drawings:
+        for item in d.get("items", ()):
+            box, vx, hy, curved = _stroke_geom(item)
+            if box is not None and (box[2] > box[0] or box[3] > box[1]):
+                strokes.append((box, vx, hy, curved))
+    for info in image_info:
+        b = info["bbox"]
+        strokes.append(((b[0], b[1], b[2], b[3]), (), (), True))
+    if not strokes:
+        return []
+
+    pad = _FIGURE_JOIN_PAD
+    clusters = []  # [x0, y0, x1, y1, vertical positions, horizontal positions, curved flag]
+    for box, vx, hy, curved in strokes:
+        for c in clusters:
+            if _rects_close(c, box, pad):
+                c[0] = min(c[0], box[0])
+                c[1] = min(c[1], box[1])
+                c[2] = max(c[2], box[2])
+                c[3] = max(c[3], box[3])
+                c[4].update(vx)
+                c[5].update(hy)
+                c[6] = c[6] or curved
+                break
+        else:
+            clusters.append([box[0], box[1], box[2], box[3], set(vx), set(hy), curved])
+    # Clusters merged in one pass can still touch each other; merge until stable.
+    while True:
+        joined = False
+        out = []
+        for c in clusters:
+            for o in out:
+                if _rects_close(o, c, pad):
+                    o[0] = min(o[0], c[0])
+                    o[1] = min(o[1], c[1])
+                    o[2] = max(o[2], c[2])
+                    o[3] = max(o[3], c[3])
+                    o[4] |= c[4]
+                    o[5] |= c[5]
+                    o[6] = o[6] or c[6]
+                    joined = True
+                    break
+            else:
+                out.append(c)
+        clusters = out
+        if not joined:
+            break
+
+    page_area = page.rect.width * page.rect.height
+    regions = []
+    for c in clusters:
+        area = (c[2] - c[0]) * (c[3] - c[1])
+        if area < _FIGURE_MIN_AREA or area > page_area * _FIGURE_MAX_PAGE_RATIO:
+            continue
+        lattice = len(c[4]) >= _GRID_MIN_X and len(c[5]) >= _GRID_MIN_Y
+        if c[6] or lattice:
+            regions.append((c[0], c[1], c[2], c[3]))
+    return regions
+
+
 def _region_is_figure(drawings, bbox) -> bool:
     """Whether a find_tables() region is a figure (diagram/plot) rather than a real table.
 
@@ -604,7 +793,61 @@ def _region_is_figure(drawings, bbox) -> bool:
     return False
 
 
-def _detect_tables(page) -> list[dict]:
+def _has_parallel_table_rules(drawings, page_rect, *, horizontal: bool) -> bool:
+    """Whether sparse page drawings contain two overlapping long rules on one axis.
+
+    This is only a cheap gate before ``find_tables``. It deliberately recognizes partial
+    grids such as academic tables with horizontal rules but no vertical borders; the table
+    finder still decides whether the lines and aligned text form an actual table.
+    """
+    page_span = page_rect.width if horizontal else page_rect.height
+    min_span = max(24.0, page_span * 0.08)
+    rules = []
+    for drawing in drawings:
+        for item in drawing.get("items", ()):
+            if item[0] != "l":
+                continue
+            p1, p2 = item[1], item[2]
+            dx, dy = abs(p2.x - p1.x), abs(p2.y - p1.y)
+            if horizontal and dy <= 1.5 and dx >= 3.0:
+                rules.append((round((p1.y + p2.y) / 2, 1), min(p1.x, p2.x), max(p1.x, p2.x)))
+            elif not horizontal and dx <= 1.5 and dy >= 3.0:
+                rules.append((round((p1.x + p2.x) / 2, 1), min(p1.y, p2.y), max(p1.y, p2.y)))
+
+    # PDF generators may split one visible rule into several adjacent path segments.
+    # Cluster those segments by position and compare their merged horizontal/vertical spans.
+    rule_rows = []
+    for position, start, end in sorted(rules):
+        if rule_rows and abs(position - rule_rows[-1][0]) <= 2.0:
+            rule_rows[-1][1].append((start, end))
+        else:
+            rule_rows.append([position, [(start, end)]])
+
+    def _merge_intervals(intervals):
+        merged = []
+        for start, end in sorted(intervals):
+            if merged and start <= merged[-1][1] + 2.0:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        return merged
+
+    for idx, (position, intervals) in enumerate(rule_rows):
+        intervals = _merge_intervals(intervals)
+        for other_position, other_intervals in rule_rows[idx + 1:]:
+            if abs(position - other_position) <= 2.0:
+                continue
+            overlap = sum(
+                max(0.0, min(end, other_end) - max(start, other_start))
+                for start, end in intervals
+                for other_start, other_end in _merge_intervals(other_intervals)
+            )
+            if overlap >= min_span:
+                return True
+    return False
+
+
+def _detect_tables(page, drawings=None, image_info=None) -> list[dict]:
     """Visual table detection: PyMuPDF find_tables() locates table regions, then rows are split into
     logical tables and rendered per table via cell bbox clip.
 
@@ -617,17 +860,31 @@ def _detect_tables(page) -> list[dict]:
     grid signature) and a 4-column table is not rendered on an 8-column grid.
     """
     finder = None
-    # Plain-text-page pre-check: very few vector graphics (path<=6 and no rectangle) cannot form a table grid,
-    # so skip the expensive find_tables() directly (it applies a matrix transform to every character
-    # internally, which is the main cost). The threshold comes from benchmark-document statistics:
-    # plain-text pages have path<=6 and rect=0, table pages have path>=8.
-    drawings = page.get_drawings()
-    if not (len(drawings) <= 6 and not any(it[0] == "re" for d in drawings for it in d["items"])):
+    # Skip the expensive table finder on sparse text pages only when the drawings also lack
+    # plausible table rules. A small number of long parallel rules is enough to identify a
+    # partial grid, including horizontal-rule-only tables with text-aligned columns.
+    if drawings is None:
+        drawings = page.get_drawings()
+    sparse_without_rects = len(drawings) <= 6 and not any(
+        it[0] == "re" for d in drawings for it in d.get("items", ())
+    )
+    if not sparse_without_rects:
         finder = page.find_tables()
+    else:
+        horizontal_rules = _has_parallel_table_rules(drawings, page.rect, horizontal=True)
+        vertical_rules = _has_parallel_table_rules(drawings, page.rect, horizontal=False)
+        if horizontal_rules and not vertical_rules:
+            finder = page.find_tables(vertical_strategy="text", horizontal_strategy="lines")
+        elif vertical_rules and not horizontal_rules:
+            finder = page.find_tables(vertical_strategy="lines", horizontal_strategy="text")
+        elif horizontal_rules or vertical_rules:
+            finder = page.find_tables()
     tables = []
     if finder is None or not finder.tables:
         return tables
-    img_rects = [i["bbox"] for i in page.get_image_info()]
+    if image_info is None:
+        image_info = page.get_image_info()
+    img_rects = [i["bbox"] for i in image_info]
     for tb in finder.tables:
         # Image text box: treat as an image (not a table) when the image covers most of the table region
         if any(_rect_overlap_ratio(tb.bbox, r) > 0.1 for r in img_rects):
@@ -654,6 +911,13 @@ def _detect_tables(page) -> list[dict]:
             # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
             nonempty_rows = sum(1 for row in rows if any(c for c in row))
             if nonempty_rows < len(rows) / 2:
+                continue
+            # Boxed prose: a frame drawn around a paragraph yields one wide cell per line, so most
+            # rows hold a single non-empty cell. A real table has at least two populated columns in
+            # most of its rows (key/value tables included); a lone single-column table would fail
+            # here too, but layout alone cannot tell it apart from framed text.
+            multi_cell_rows = sum(1 for row in rows if sum(1 for c in row if c) >= 2)
+            if multi_cell_rows < nonempty_rows / 2:
                 continue
             rows = _flatten_subheaders(rows)
             md = _table_to_md(rows)
@@ -693,19 +957,221 @@ def _strip_table_separator(md: str) -> str:
 
 _SKIP = -1  # level placeholder for the main-title paragraph: already output as the document H1, so skip it during body rendering
 
-# Paper-structure-specific words: standing alone on a line they are headings (abstract/acknowledgements/references etc.), not excluded as author lines
-_PAPER_STRUCT_HEADINGS = {
-    "abstract", "acknowledgements", "acknowledgment", "acknowledgments",
-    "references", "appendix", "contents", "table of contents",
+_SENTENCE_END = '.?!:;\u3002\uFF1F\uFF01\uFF1A'
+# Words that may continue a wrapped heading line ("... of the Council", "... for BERT"); a
+# following paragraph line that starts with one of them is title continuation, not a new sentence.
+# Longest emphasized run still read as an inline heading rather than a wrapped heading fragment.
+_INLINE_HEAD_MAX_CHARS = 40
+
+_TITLE_CONNECTORS = {
+    'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or',
+    'the', 'to', 'with', 'without', 'via', 'per', 'under', 'over', 'between', 'within',
 }
 
+# EU consolidated acts mark inserted/replaced text with editorial markers (BLACK RIGHT TRIANGLE,
+# then a revision code, closed by BLACK LEFT TRIANGLE); they are not content and are stripped
+# before heading/title recognition.
+_EU_MARKER_RE = re.compile("[\u25B2\u25BA\u25BC\u25C4][A-Za-z0-9]*")
 
-def _pdf_headings(lines, paras, levels, file_path):
+
+def _starts_sentence(text: str) -> bool:
+    """Whether a line opens a new sentence instead of continuing a wrapped heading."""
+    words = text.split()
+    if len(words) < 4 or not text.rstrip().endswith('.'):
+        return False
+    return words[0].strip('.,:;()[]').lower() not in _TITLE_CONNECTORS
+
+
+def _is_unfinished_line(text: str) -> bool:
+    """Whether a line visibly breaks mid-phrase and is therefore continued on the next line.
+
+    A wrapped heading line ends at the column edge, which shows up as an incomplete phrase:
+    it stops on a connector ("... of the Council", "... for BERT"), on a hyphenated word, or
+    inside an open bracket ("... (Full quality assurance"). A complete short phrase ("This is
+    bold text", "Abstract") ends a heading and must not absorb the next emphasized line, which
+    is how two independent emphasized headings stay apart.
+    """
+    t = text.strip()
+    if not t:
+        return False
+    if t.endswith(('-', '\u2010', '\u00ad', '/', ',')):
+        return True
+    if t.count('(') > t.count(')') or t.count('[') > t.count(']'):
+        return True
+    last = t.split()[-1].strip('.,:;()[]"\'').lower()
+    return last in _TITLE_CONNECTORS
+
+
+_LEAD_EMPHASIS_RE = re.compile(r"^(\*\*\*|\*\*|\*)(?=\S)(.+?)(\*\*\*|\*\*|\*)")
+
+
+def _split_leading_emphasis(text: str, md_text: str):
+    """Split a line that opens with an emphasized run from the body text that follows it.
+
+    A heading and the first sentence of its paragraph are frequently set on one line
+    ("Acknowledgements We are grateful to ..."), so the emphasis run alone marks the heading
+    boundary. Returns (head, rest) when the line opens with an emphasized run and text follows,
+    otherwise (None, None); the caller decides from the content whether it is a real heading.
+    """
+    m = _LEAD_EMPHASIS_RE.match(md_text.strip())
+    if not m:
+        return None, None
+    head = m.group(2).strip()
+    if not head or len(head) >= len(text):
+        return None, None
+    rest = text[len(head):].strip()
+    if not rest:
+        return None, None
+    return head, rest
+
+
+def _is_heading_remainder(head: str, rest: str) -> bool:
+    """Whether an emphasized head plus trailing text is "heading + body sentence" rather than one phrase.
+
+    The head must be a short phrase without sentence-final punctuation, and the remainder must read
+    as running text (enough words, not opening on a title connector) so a heading whose own phrase
+    wraps onto the next line is not mistaken for a heading plus body. A closing period is required
+    only for a short remainder: two-column PDFs interleave columns, so a merged body paragraph
+    often ends on a broken fragment and demanding a period there would swallow the heading back
+    into the body.
+    """
+    if not head or len(head) > _INLINE_HEAD_MAX_CHARS or head.endswith(tuple(_SENTENCE_END)):
+        return False
+    # A bare numbering label ("Article 89", "12.9.") is not a heading on its own: its title follows
+    # it and belongs to the heading, so the line must stay whole instead of being cut after the label.
+    if _is_number_only_heading_label(head):
+        return False
+    words = rest.split()
+    if len(words) < 4 or words[0].strip('.,:;()[]').lower() in _TITLE_CONNECTORS:
+        return False
+    return rest.rstrip().endswith('.') or len(rest) >= 60
+
+
+def _merge_bold_block_lines(lines):
+    """Merge consecutive same-size bold paragraph-start lines into one line.
+
+    A paper heading that wraps across lines (an appendix title, or a chapter title broken at
+    the column edge) is extracted as several paragraph starts with identical bold formatting.
+    Treating them separately splits one heading into several and shifts the level of the
+    following content, so the whole run is merged into a single line (and a single paragraph).
+    Only adjacent lines are merged and the previous text must look unfinished (no sentence-final
+    punctuation), so two independent headings separated by body text are never merged.
+    """
+    merged = []
+    prev = None
+    for line in lines:
+        if line.kind != "text" or not line.text.strip():
+            # Render-only content is a hard boundary between source text lines.
+            merged.append(line)
+            prev = None
+            continue
+        text = line.text
+        is_start = line.is_paragraph_start
+        md_text = line.markdown
+        meta = line.metadata
+        previous = merged[prev] if prev is not None else None
+        if prev is not None and is_start and _has_inline_emphasis(meta) \
+                and previous.kind == "text" \
+                and (_has_inline_emphasis(previous.metadata)
+                     or _is_number_only_heading_label(previous.text)):
+            p_size = previous.metadata.get('size')
+            size = meta.get('size')
+            p_text = previous.text.rstrip()
+            # A pure numbering label ("CHAPTER I", "Article 12") is complete by definition and
+            # always takes its title from the next emphasized line; only a real text line has to
+            # look unfinished before it may absorb the next line.
+            prev_is_label = _is_number_only_heading_label(p_text)
+            # A numbering label and its title are often typeset at different sizes (small-caps
+            # "CHAPTER I" over a larger "General provisions"), so a label line is exempt from the
+            # same-size test; a wrapped text line is not, because only identical typography
+            # continues one heading across the column edge.
+            same_size = bool(p_size and size and abs(p_size - size) <= max(0.3, p_size * 0.05))
+            if ((prev_is_label or same_size)
+                    and len(p_text) < 100 and len(p_text) + len(text) < 200
+                    and not _has_heading_number_prefix(text.strip())
+                    and not _starts_sentence(text)
+                    and (prev_is_label or _is_unfinished_line(p_text)
+                         or text.strip().startswith('('))):
+                previous.text += ' ' + text
+                previous.markdown += ' ' + md_text
+                prev_meta = previous.metadata if isinstance(previous.metadata, dict) else {}
+                new_meta = meta if isinstance(meta, dict) else {}
+                merged_meta = dict(new_meta if not _has_inline_emphasis(prev_meta) else prev_meta)
+                # A merged heading spans both source lines, so its vertical extent must cover the
+                # first line's top and the last line's bottom; otherwise the gap measured above
+                # the heading would be taken from the wrong line.
+                for key, pick in (('y0', min), ('y1', max)):
+                    a, b = prev_meta.get(key), new_meta.get(key)
+                    if a is not None and b is not None:
+                        merged_meta[key] = pick(a, b)
+                    elif merged_meta.get(key) is None and b is not None:
+                        merged_meta[key] = b
+                previous.metadata = merged_meta
+                continue
+        merged.append(line)
+        prev = len(merged) - 1 if ((is_start and _has_inline_emphasis(meta))
+                                   or _is_number_only_heading_label(text)) else None
+    return merged
+
+
+def _layout_context(lines):
+    """Measure the document-level baselines the heading evidence table compares against.
+
+    Returns body_font (dominant running-text font) plus stats, a _DocStats over the text lines,
+    i.e. the document's own distributions of line length, line gap, line width, centring residual
+    and font-size rank. It also annotates each line's metadata in place with the vertical gap before it and
+    with the measured left/right bounds of the column it sits in: the gap only counts between two
+    adjacent text lines of the same column and page, so a gap broken by a table or a figure is not
+    mistaken for paragraph spacing, and the column bounds are measured from the running text
+    rather than guessed from the page size.
+    """
+    from statistics import median
+
+    text_lines = [line for line in lines
+                  if line.kind == "text" and isinstance(line.metadata, dict)
+                  and line.metadata.get('y0') is not None]
+    body_font, _body_size = _body_baseline(
+        [(line.text, None, line.metadata) for line in text_lines])
+
+    prev = None
+    for line in lines:
+        if line.kind != "text" or not isinstance(line.metadata, dict) \
+                or line.metadata.get('y0') is None:
+            prev = None
+            continue
+        m = line.metadata
+        if prev is not None and prev.get('page') == m.get('page') and prev.get('col') == m.get('col'):
+            gap = m['y0'] - prev['y1']
+            if gap > 0:
+                m['gap_before'] = gap
+        prev = m
+
+    # Measured text-column bounds replace the page/gutter guess: the median left edge and right
+    # edge of the running text are the column a centred heading is centred within.
+    by_col = defaultdict(list)
+    for m in (line.metadata for line in text_lines):
+        by_col[m.get('col')].append(m)
+    for col, metas in by_col.items():
+        xs0 = [m['x0'] for m in metas if m.get('x0') is not None]
+        xs1 = [m['x1'] for m in metas if m.get('x1') is not None]
+        if xs0 and xs1:
+            left, right = median(xs0), median(xs1)
+            if right > left:
+                for m in metas:
+                    m['col_x0'], m['col_x1'] = left, right
+    return {
+        'body_font': body_font,
+        'stats': _DocStats.from_paras([(line.text, None, line.metadata) for line in text_lines]),
+    }
+
+
+def _pdf_headings(lines, paras, levels, file_path, ctx=None):
     """Recognize the document main title, exclude author lines, and promote unnumbered visual headings.
 
     Paper-style PDF headings often have nothing to do with "numbering signatures" and need visual-feature
     supplements:
-      1. consecutive "bold + font size clearly larger than body" paragraph-start lines at the document head -> main title (H1);
+      1. consecutive "bold + font size in a higher rank than the body" paragraph-start lines at
+         the document head -> main title (H1);
       2. bold short lines with an @-email line nearby -> author line, not a heading;
       3. bold, font size matching top-level numbered chapters, non-sentence-form paragraph-start lines -> unnumbered chapter headings.
 
@@ -714,7 +1180,11 @@ def _pdf_headings(lines, paras, levels, file_path):
       new_levels  one-to-one with paras; the main-title paragraph is marked _SKIP, unnumbered chapters are
                   marked with the corresponding level, the rest keep their original levels.
     """
-    _, body_size = _body_baseline(paras)
+    # Body text baseline for title detection is measured on the body region only: annexes are
+    # separate regions with their own typography (EU acts set annexes smaller than the main text),
+    # so letting them into the statistics would make the running text size drift to the annex size.
+    body_end = next((i for i, (text, sig, _m) in enumerate(paras) if _is_annex_boundary(text, sig)), len(paras))
+    stats = _DocStats.from_paras(paras[:body_end])
 
     # 1. Level of bold top-level numbered chapters (num:0:*), used as the level for unnumbered headings
     top_level = None
@@ -730,35 +1200,78 @@ def _pdf_headings(lines, paras, levels, file_path):
     #    First build a paragraph-start-line (lines index) -> paras index mapping, to skip the corresponding paragraph later.
     line_para = {}
     para_idx = 0
-    for li, (text, is_start, _md, _meta) in enumerate(lines):
-        clean = re.sub(r"\*{1,2}", "", text).strip()
+    for li, line in enumerate(lines):
+        if line.kind != "text":
+            continue
+        clean = re.sub(r"\*{1,2}", "", line.text).strip()
         if clean == file_path.stem:
             continue
-        if is_start:
+        if line.is_paragraph_start:
             line_para[li] = para_idx
             para_idx += 1
 
-    title_parts = []
-    title_para = set()
+    # Cover pages may open with a banner that is not the title ("Withdrawn NIST Technical Series
+    # Publication"), so every consecutive bold large-font group among the leading paragraph starts
+    # is a title candidate. "Large" is a typographic rank, not a ratio, so a 13.5pt title over 12pt
+    # body qualifies in a document that only ever uses two sizes.
+    #
+    # The scan stops at the first full-length plain line after a candidate has been seen: that is
+    # running text, and nothing past it is cover matter. A long line before any candidate does not
+    # stop the scan, because cover pages routinely open with a notice or an attribution.
+    #
+    # A run only continues while the next line is not set smaller than the run so far. A title is
+    # set at its largest size; a smaller bold line under it is the author line or a section label,
+    # not more title. That keeps "Attention Is All You Need" from absorbing the author list, while
+    # a series label set *below* the title ("NIST Special Publication 800-63-3" over "Digital
+    # Identity Guidelines") still belongs to the same title block.
+    title_runs = []
+    run = None
     seen = 0
     for li in sorted(line_para):
         seen += 1
-        if seen > 10:
+        if seen > 20:
             break
-        text, _is_start, _md, meta = lines[li]
-        if not isinstance(meta, dict) or not meta.get('bold'):
-            if title_parts:
-                break
-            continue
-        s = meta.get('size')
-        if not s or not body_size or not (s > body_size * 1.2):
-            if title_parts:
-                break
-            continue
+        text, meta = lines[li].text, lines[li].metadata
+        s = meta.get('size') if isinstance(meta, dict) else None
         clean = re.sub(r"\*{1,2}", "", text).strip()
-        title_parts.append(clean)
-        title_para.add(line_para[li])
+        bold = isinstance(meta, dict) and bool(meta.get('bold'))
+        if not (bold and s and stats.is_larger(s)):
+            run = None
+            if title_runs and stats.is_long(clean):
+                break
+            continue
+        rank = stats.size_rank(s) or 0
+        if run is not None and rank < run['rank']:
+            run = None
+        if run is None:
+            run = {'parts': [], 'paras': [], 'size': 0.0, 'rank': rank, 'first': li}
+            title_runs.append(run)
+        run['parts'].append(clean)
+        run['paras'].append(line_para[li])
+        run['size'] = max(run['size'], s)
+        run['rank'] = max(run['rank'], rank)
+    title_parts = []
+    title_para = set()
+    if title_runs:
+        # Highest rank first, then the block that carries the most text, then the earliest: a cover
+        # banner set below the title loses on rank even when it is longer, and a reprinted title
+        # loses to the first printing.
+        best = max(title_runs, key=lambda r: (r['rank'], sum(len(p) for p in r['parts']), -r['first']))
+        title_parts = best['parts']
+        title_para = set(best['paras'])
     title = " ".join(title_parts).strip() if title_parts else None
+
+    # Cover matter above the main title (notice banners, dates, URLs, series labels) is not body
+    # content, and a reprinted cover page repeats the title text: neither may become a heading.
+    if title and title_para:
+        first_title_para = min(title_para)
+        for i in range(first_title_para):
+            levels[i] = None
+        tparts = [p.strip() for p in (title_parts or [title]) if p.strip()]
+        for i in range(first_title_para, min(len(paras), first_title_para + 20)):
+            flat = re.sub(r"\s+", " ", paras[i][0]).strip()
+            if flat and flat in tparts:
+                title_para.add(i)
 
     # 3. Author line: a bold short line with an @ email line nearby (within 2 paragraphs before/after)
     author_para = set()
@@ -770,31 +1283,54 @@ def _pdf_headings(lines, paras, levels, file_path):
             continue
         if not isinstance(meta, dict) or not meta.get('bold'):
             continue
-        if len(text) >= 60 or _is_sentence_form(text):
+        if stats.is_long(text) or _is_sentence_form(text):
             continue
-        if text.strip().lower() in _PAPER_STRUCT_HEADINGS:
+        if _has_structural_heading_role(text, "paper_header"):
             continue
         lo = max(0, i - 1)
         hi = min(n, i + 2)
         if any('@' in paras[j][0] for j in range(lo, hi)):
             author_para.add(i)
 
-    # 4. Promote unnumbered chapter headings
+    # 4. Promote unnumbered headings by accumulated layout evidence (see _heading_evidence).
+    #    Unnumbered lines have no numbering signature to lean on, so the decision rests on how the
+    #    line is typeset: a font step above the body, emphasis, extra vertical space, centring, a
+    #    short line that ends without sentence punctuation. Weak signals alone never qualify, and
+    #    a document whose headings are all plain body-size text still gets promoted as long as the
+    #    spacing/centring evidence is there -- the earlier "bold top-level chapter required" gate
+    #    excluded exactly those documents.
     new_levels = list(levels)
-    if top_level is not None:
-        for i, (text, sig, meta) in enumerate(paras):
-            if i in title_para or i in author_para:
-                continue
-            if sig is not None or new_levels[i] is not None:
-                continue
-            if not isinstance(meta, dict) or not meta.get('bold'):
-                continue
-            s = meta.get('size')
-            if not s or not body_size or not (s > body_size * 1.05):
-                continue
-            if len(text) >= 60 or _is_sentence_form(text):
-                continue
-            new_levels[i] = top_level
+    cover_para = set(range(min(title_para))) if title_para else set()
+    base_ctx = dict(ctx or {})
+    # Every signal is measured inside the region that sets the line: an annex is typeset in its
+    # own font size (EU acts set annexes at 8.5pt under a 9.6pt body), so a document-wide
+    # baseline would report the body text as "larger than body" whenever the annexes carry more
+    # characters than the body does.
+    bounds = [i for i, (text, sig, _m) in enumerate(paras) if _is_annex_boundary(text, sig)]
+    region_starts = [0] + bounds
+    region_stats = []
+    for a, start in enumerate(region_starts):
+        end = bounds[a] if a < len(bounds) else len(paras)
+        region_stats.append(_DocStats.from_paras(paras[start:end]))
+    for i, (text, sig, meta) in enumerate(paras):
+        if i in title_para or i in author_para or i in cover_para:
+            continue
+        if sig is not None or new_levels[i] is not None:
+            continue
+        m = meta if isinstance(meta, dict) else {}
+        item_ctx = dict(base_ctx)
+        item_ctx['single_line'] = bool(m.get('single_line'))
+        region = max(a for a, start in enumerate(region_starts) if start <= i)
+        item_ctx['stats'] = region_stats[region]
+        score, _signals = _heading_evidence(text, sig, meta, item_ctx)
+        if score < _HEADING_EVIDENCE_MIN:
+            continue
+        new_levels[i] = top_level if top_level is not None else 1
+
+    # Text inside a graphic block is figure content (diagram labels, chart ticks), not structure
+    for i, (_text, _sig, meta) in enumerate(paras):
+        if isinstance(meta, dict) and meta.get('figure'):
+            new_levels[i] = None
 
     # Mark main-title paragraphs to skip (not output again during body rendering)
     for i in title_para:
@@ -830,7 +1366,11 @@ def convert(file_path: Path, **options) -> str:
         lines_by_page = []
         prev_last = None  # (grid_sig, header) of the previous page's last logical table, for continuation dedup
         for pno, page in enumerate(doc):
-            tables = _detect_tables(page)  # [{'bbox', 'md', 'grid_sig'}]
+            # Both detectors use the same page geometry. Read it once and share it instead
+            # of querying PyMuPDF independently for tables and figure regions.
+            drawings = page.get_drawings()
+            image_info = page.get_image_info()
+            tables = _detect_tables(page, drawings, image_info)  # [{'bbox', 'md', 'grid_sig'}]
             rects = [tb['bbox'] for tb in tables]
             table_blocks = []
             for idx, tb in enumerate(tables):
@@ -848,13 +1388,15 @@ def convert(file_path: Path, **options) -> str:
                 prev_last = (tables[-1]['grid_sig'], _table_header(tables[-1]['md']))
             lines_by_page.append(
                 list(_rebuild_lines(page, spans_by_page[pno], skip_rects=rects, tables=table_blocks,
-                                    skip_line_ids=skip_ids_by_page[pno] | vertical_ids_by_page[pno]))
+                                    skip_line_ids=skip_ids_by_page[pno] | vertical_ids_by_page[pno],
+                                    figure_rects=_detect_figure_rects(page, drawings, image_info)))
             )
     finally:
         doc.close()
 
     # Scanned-file detection: almost no text layer (table text is counted, avoiding false positives for pure-table PDFs)
-    if sum(len(text or md) for page in lines_by_page for text, _, md, _ in page) < 20:
+    if sum(len(block.text or block.markdown)
+           for page in lines_by_page for block in page) < 20:
         raise RuntimeError(f"{file_path.name} has no text layer (possibly a scanned document); OCR is required")
 
     # Auto-derive header/footer fixed formats, filter by "position + format" AND relation
@@ -862,49 +1404,136 @@ def convert(file_path: Path, **options) -> str:
     lines = []
     for page_lines in lines_by_page:
         plen = len(page_lines)
-        for li, (text, is_start, md_text, meta) in enumerate(page_lines):
-            if _is_margin_line(li, plen, text, header_specs, footer_specs):
+        for li, block in enumerate(page_lines):
+            if block.kind == "text" and _is_margin_line(
+                    li, plen, block.text, header_specs, footer_specs):
                 continue
-            lines.append((text, is_start, md_text, meta))
+            lines.append(block)
+
+    # Strip EU editorial insert/delete markers before any recognition step; a marker-only
+    # line disappears and its successor inherits the paragraph start.
+    cleaned = []
+    carry_start = False
+    for block in lines:
+        t0 = _EU_MARKER_RE.sub('', block.text).strip()
+        md0 = _EU_MARKER_RE.sub('', block.markdown).strip()
+        if not t0:
+            if md0:
+                # Preserve render-only blocks even though they have no semantic text line.
+                cleaned.append(ContentBlock(
+                    kind="rendered", markdown=md0, metadata=block.metadata,
+                ))
+                carry_start = False
+            else:
+                # Marker-only text lines have no output payload; carry their paragraph start
+                # to the next text line after removing the editorial marker.
+                carry_start = carry_start or block.is_paragraph_start
+            continue
+        cleaned.append(ContentBlock(
+            kind="text", text=t0, markdown=md0,
+            is_paragraph_start=block.is_paragraph_start or carry_start,
+            metadata=block.metadata,
+        ))
+        carry_start = False
+    lines = cleaned
+
+    # Merge a heading that wraps across lines into one logical line before paragraph building
+    lines = _merge_bold_block_lines(lines)
+    ctx = _layout_context(lines)
 
     # Two-pass scan to recognize numbered headings: first merge "paragraph-start line + following
     # continuation lines" into a full paragraph, so sentence-form judgment is based on full text
-    # (consistent with docx/txt); output is still per line, with levels one-to-one with paragraph-start lines.
-    paras = []  # (full paragraph text, signature, visual metadata)
+    # (consistent with docx/txt). The heading is then rendered with the full paragraph text, so a
+    # heading whose tail lands on the next line is emitted whole instead of truncated.
+    paras = []  # {'lines': line indices, 'text': full paragraph text, 'sig': signature, 'meta': visual metadata}
     cur = None
-    cur_meta = None
-    for text, is_start, _md, meta in lines:
-        clean = re.sub(r"\*{1,2}", "", text).strip()
+    for li, line in enumerate(lines):
+        if line.kind != "text":
+            # A render-only item is atomic content, not a continuation of the surrounding
+            # paragraph. Keep it out of heading inference and close the current paragraph.
+            cur = None
+            continue
+        clean = re.sub(r"\*{1,2}", "", line.text).strip()
+        if not clean:
+            cur = None
+            continue
         if clean == file_path.stem:
             continue
-        if is_start:
-            if cur is not None:
-                paras.append((cur, _numbering_signature(cur), cur_meta))
-            cur = clean
-            cur_meta = meta
+        if line.is_paragraph_start:
+            cur = {'lines': [li], 'text': clean, 'sig': None, 'meta': line.metadata}
+            paras.append(cur)
         elif cur is not None:
-            cur = cur + " " + clean
-    if cur is not None:
-        paras.append((cur, _numbering_signature(cur), cur_meta))
-    levels = _build_heading_levels(paras)
-    title, levels = _pdf_headings(lines, paras, levels, file_path)
+            cur['text'] = cur['text'] + " " + clean
+            cur['lines'].append(li)
+    # A bold heading line can share a PDF block with the body sentence below it ("Executive Summary"
+    # + italic "This section is informative."), which would make the heading read as a sentence. An
+    # emphasized first line followed by non-emphasized text is therefore split off as its own heading
+    # paragraph, and the remainder stays body text.
+    split_paras = []
+    for para in paras:
+        ls = para['lines']
+        m0 = lines[ls[0]].metadata
+        head, rest = _split_leading_emphasis(para['text'], lines[ls[0]].markdown)
+        if head is not None and _has_inline_emphasis(m0) \
+                and _is_heading_remainder(head, rest):
+            split_paras.append({'lines': [ls[0]], 'text': head, 'sig': None,
+                                'meta': {**m0, 'bold': True, 'italic': False}})
+            split_paras.append({'lines': ls[0:1] + ls[1:], 'text': rest, 'sig': None,
+                                'meta': {**m0, 'bold': False, 'italic': False}})
+            continue
+        if len(ls) >= 2:
+            m1 = lines[ls[1]].metadata
+            head = re.sub(r"\*{1,2}", "", lines[ls[0]].text).strip()
+            rest = " ".join(re.sub(r"\*{1,2}", "", lines[k].text).strip() for k in ls[1:])
+            if (_has_inline_emphasis(m0)
+                    and _is_heading_remainder(head, rest)):
+                split_paras.append({'lines': [ls[0]], 'text': head, 'sig': None, 'meta': m0})
+                split_paras.append({
+                    'lines': ls[1:],
+                    'text': rest,
+                    'sig': None,
+                    'meta': m1,
+                })
+                continue
+        split_paras.append(para)
+    paras = split_paras
 
-    out = [_build_doc_title(title, file_path)]
-    idx = 0
-    for text, is_start, md_text, _meta in lines:
-        clean = re.sub(r"\*{1,2}", "", text).strip()
-        if clean == file_path.stem:
+    for para in paras:
+        para['sig'] = _numbering_signature(para['text'])
+        if isinstance(para['meta'], dict):
+            para['meta']['single_line'] = len(para['lines']) == 1
+    para_tuples = [(para['text'], para['sig'], para['meta']) for para in paras]
+    levels = _build_heading_levels(para_tuples)
+    title, levels = _pdf_headings(lines, para_tuples, levels, file_path, ctx)
+
+    # A leading-emphasis split yields a head paragraph and a body paragraph that share the same
+    # first line. Keep the head (lowest index) as the paragraph-start owner, otherwise the heading
+    # text is treated as body and the whole line is emitted as plain text.
+    para_start = {}
+    for pi, para in enumerate(paras):
+        para_start.setdefault(para['lines'][0], pi)
+    heading_tail = {li for pi, para in enumerate(paras) if levels[pi] is not None
+                    for li in para['lines'][1:]}
+
+    out = [ContentBlock(kind="markdown", markdown=_build_doc_title(title, file_path))]
+    for li, line in enumerate(lines):
+        if line.kind != "text":
+            out.append(ContentBlock(kind="rendered", markdown=line.markdown,
+                                    metadata=line.metadata))
             continue
-        if not is_start:
-            out.append(md_text)
+        clean = re.sub(r"\*{1,2}", "", line.text).strip()
+        if clean == file_path.stem or li in heading_tail:
             continue
-        level = levels[idx]
-        idx += 1
+        pi = para_start.get(li)
+        if pi is None:
+            out.append(ContentBlock(kind="markdown", markdown=line.markdown))
+            continue
+        level = levels[pi]
         if level == _SKIP:
             continue
         if level is not None:
-            out.append(f"{'#' * (level + 1)} {text}")
+            out.append(ContentBlock(kind="heading", text=paras[pi]['text'], level=level))
         else:
-            out.append(md_text)
+            out.append(ContentBlock(kind="markdown", markdown=line.markdown))
 
-    return "\n".join(out)
+    return _render_content_blocks(out)

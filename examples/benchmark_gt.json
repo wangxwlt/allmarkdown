@@ -1,8 +1,8 @@
 {
   "_meta": {
     "note": "真值全部直接读原始文档/生成器得到，禁止以任何转换工具输出为依据。",
-    "headings_rule": "标题=独立标题块：文档自带目录的，以目录条目为标题事实（含 GLOSSARY/REFERENCES/APPENDIX 等未编号条目）；无目录的 PDF/docx 按大字或标题样式独立行判定；附录（ANNEX/APPENDIX）内部的编号条款标题（Section/条款/子条款级）与系统解析口径一致，均计入真值；txt 按段首（前空行或行首缩进两字）编号行判定。文档主标题（含文件名回退）算 1 个一级标题；xlsx/xls 的 sheet 名算二级标题；仅 PDF 元数据 Title 不算标题。",
-    "tables_rule": "xlsx/xls 按 sheet 计；docx 按原生 <w:tbl>（含嵌套）计；pdf 按真表网格（表标题定位，排除页眉页脚装饰线）计。",
+    "headings_rule": "标题按独立标题块提取：自带目录的 PDF 以目录条目为准（包括未编号条目）；无目录 PDF/docx 按大字号或标题样式的独立行判定；txt 仅识别段首（前有空行或行首缩进两字）的编号行；xlsx/xls 的 sheet 名作为二级标题。文档主标题；没有主标题时使用文件名；以及顶层独立标题均为 level 1，向下嵌套逐级递增。附录内部的编号条款标题计入。仅 PDF 元数据 Title 不计。",
+    "tables_rule": "仅记录源文档中识别为表格块的实例，不比较单元格内容或行列数。跨页续表（同一逻辑表延续到下一页）记为 1 个表格，page 取起始页。PDF 的 page 为从 1 开始的物理页码；XLS/XLSX 的 page 为从 1 开始的 sheet 序号；DOCX 的分页随排版环境变化，page 记为 null。",
     "word_count": "不列 GT（不同工具对'字'的统计口径不一，无唯一真值）。"
   },
   "formats": {
@@ -51,29 +51,3885 @@
     }
   },
   "files": {
-    "bench_docx": {"tables": 2, "headings": 4},
-    "bench_pdf": {"tables": 0, "headings": 1},
-    "bench_txt": {"tables": 0, "headings": 5},
-    "bench_xls": {"tables": 1, "headings": 2},
-    "bench_xlsx": {"tables": 2, "headings": 3},
-    "EU_MDD_93_42_EEC_Medical_Device_Directive": {"tables": 0, "headings": 111},
-    "GDPR_2016_679": {"tables": 0, "headings": 126},
-    "gov_nist_digital_identity": {"tables": 8, "headings": 46},
-    "messy": {"tables": 2, "headings": 3},
-    "messy.pdf": {"tables": 0, "headings": 7},
-    "messy.txt": {"tables": 0, "headings": 3},
-    "messy.xlsx": {"tables": 1, "headings": 2},
-    "paper_attention": {"tables": 4, "headings": 26},
-    "paper_bert": {"tables": 8, "headings": 32},
-    "医疗器械经营监督管理办法": {"tables": 0, "headings": 80},
-    "医疗器械经营质量管理规范": {"tables": 0, "headings": 11},
-    "政府工作报告2026": {"tables": 0, "headings": 18},
-    "resnet": {"tables": 14, "headings": 14},
-    "gan": {"tables": 2, "headings": 13},
-    "rfc2616": {"tables": 0, "headings": 252},
-    "rfc791": {"tables": 0, "headings": 19},
-    "rfc793": {"tables": 0, "headings": 30},
-    "autogen_paper": {"tables": 1, "headings": 4},
-    "sample_spreadsheet": {"tables": 2, "headings": 3}
+    "bench_docx": {
+      "tables": [
+        {
+          "page": null
+        },
+        {
+          "page": null
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "bench_docx.docx"
+        },
+        {
+          "level": 2,
+          "text": "一级标题"
+        },
+        {
+          "level": 3,
+          "text": "二级标题"
+        },
+        {
+          "level": 4,
+          "text": "三级标题"
+        }
+      ]
+    },
+    "bench_pdf": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "bench_pdf.pdf"
+        }
+      ]
+    },
+    "bench_txt": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "bench_txt.txt"
+        },
+        {
+          "level": 2,
+          "text": "第一章 总则"
+        },
+        {
+          "level": 3,
+          "text": "第一条 目的"
+        },
+        {
+          "level": 2,
+          "text": "第二章 分则"
+        },
+        {
+          "level": 3,
+          "text": "第二条 内容"
+        }
+      ]
+    },
+    "bench_xls": {
+      "tables": [
+        {
+          "page": 1
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "bench_xls.xls"
+        },
+        {
+          "level": 2,
+          "text": "数据"
+        }
+      ]
+    },
+    "bench_xlsx": {
+      "tables": [
+        {
+          "page": 1
+        },
+        {
+          "page": 2
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "bench_xlsx.xlsx"
+        },
+        {
+          "level": 2,
+          "text": "数据"
+        },
+        {
+          "level": 2,
+          "text": "第二表"
+        }
+      ]
+    },
+    "EU_MDD_93_42_EEC_Medical_Device_Directive": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "COUNCIL DIRECTIVE 93/42/EEC"
+        },
+        {
+          "level": 2,
+          "text": "Article 1 Definitions, scope"
+        },
+        {
+          "level": 2,
+          "text": "Article 2 Placing on the market and putting into service"
+        },
+        {
+          "level": 2,
+          "text": "Article 3 Essential requirements"
+        },
+        {
+          "level": 2,
+          "text": "Article 4 Free movement, devices intended for special purposes"
+        },
+        {
+          "level": 2,
+          "text": "Article 5 Reference to standards"
+        },
+        {
+          "level": 2,
+          "text": "Article 6 Committee on Standards and Technical Regulations"
+        },
+        {
+          "level": 2,
+          "text": "Article 7"
+        },
+        {
+          "level": 2,
+          "text": "Article 8 Safeguard clause"
+        },
+        {
+          "level": 2,
+          "text": "Article 9 Classification"
+        },
+        {
+          "level": 2,
+          "text": "Article 10 Information on incidents occuring following placing of devices on the market"
+        },
+        {
+          "level": 2,
+          "text": "Article 11 Conformity assessment procedures"
+        },
+        {
+          "level": 2,
+          "text": "Article 12 Particular procedure for systems and procedure packs and procedure for sterilisation"
+        },
+        {
+          "level": 2,
+          "text": "Article 12a Reprocessing of medical devices"
+        },
+        {
+          "level": 2,
+          "text": "Article 13 Decisions with regard to classification and derogation clause"
+        },
+        {
+          "level": 2,
+          "text": "Article 14 Registration of persons responsible for placing devices on the market"
+        },
+        {
+          "level": 2,
+          "text": "Article 14a European databank"
+        },
+        {
+          "level": 2,
+          "text": "Article 14b Particular health monitoring measures"
+        },
+        {
+          "level": 2,
+          "text": "Article 15 Clinical investigation"
+        },
+        {
+          "level": 2,
+          "text": "Article 16 Notified bodies"
+        },
+        {
+          "level": 2,
+          "text": "Article 17 CE marking"
+        },
+        {
+          "level": 2,
+          "text": "Article 18 Wrongly affixed CE marking"
+        },
+        {
+          "level": 2,
+          "text": "Article 19 Decision in respect of refusal or restriction"
+        },
+        {
+          "level": 2,
+          "text": "Article 20 Confidentiality"
+        },
+        {
+          "level": 2,
+          "text": "Article 20a Cooperation"
+        },
+        {
+          "level": 2,
+          "text": "Article 21 Repeal and amendment of Directives"
+        },
+        {
+          "level": 2,
+          "text": "Article 22 Implementation, transitional provisions"
+        },
+        {
+          "level": 2,
+          "text": "Article 23"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX I ESSENTIAL REQUIREMENTS"
+        },
+        {
+          "level": 3,
+          "text": "I. GENERAL REQUIREMENTS"
+        },
+        {
+          "level": 3,
+          "text": "II. REQUIREMENTS REGARDING DESIGN AND CONSTRUCTION"
+        },
+        {
+          "level": 4,
+          "text": "7. Chemical, physical and biological properties"
+        },
+        {
+          "level": 4,
+          "text": "8. Infection and microbial contamination"
+        },
+        {
+          "level": 4,
+          "text": "9. Construction and environmental properties"
+        },
+        {
+          "level": 4,
+          "text": "10. Devices with a measuring function"
+        },
+        {
+          "level": 4,
+          "text": "11. Protection against radiation"
+        },
+        {
+          "level": 5,
+          "text": "11.1. General"
+        },
+        {
+          "level": 5,
+          "text": "11.2. Intended radiation"
+        },
+        {
+          "level": 5,
+          "text": "11.3. Unintended radiation"
+        },
+        {
+          "level": 5,
+          "text": "11.4. Instructions"
+        },
+        {
+          "level": 5,
+          "text": "11.5. Ionizing radiation"
+        },
+        {
+          "level": 4,
+          "text": "12. Requirements for medical devices connected to or equipped with an energy source"
+        },
+        {
+          "level": 5,
+          "text": "12.6. Protection against electrical risks"
+        },
+        {
+          "level": 5,
+          "text": "12.7. Protection against mechanical and thermal risks"
+        },
+        {
+          "level": 5,
+          "text": "12.8. Protection against the risks posed to the patient by energy supplies or substances"
+        },
+        {
+          "level": 5,
+          "text": "12.9. The function of the controls and indicators must be clearly specified on the devices."
+        },
+        {
+          "level": 4,
+          "text": "13. Information supplied by the manufacturer"
+        },
+        {
+          "level": 5,
+          "text": "13.3. The label must bear the following particulars:"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX II EC DECLARATION OF CONFORMITY (Full quality assurance system)"
+        },
+        {
+          "level": 3,
+          "text": "3. Quality system"
+        },
+        {
+          "level": 3,
+          "text": "4. Examination of the design of the product"
+        },
+        {
+          "level": 3,
+          "text": "5. Surveillance"
+        },
+        {
+          "level": 3,
+          "text": "6. Administrative provisions"
+        },
+        {
+          "level": 3,
+          "text": "7. Application to devices in Classes IIa and IIb."
+        },
+        {
+          "level": 3,
+          "text": "8. Application to the devices referred to Article 1(4a)"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX III EC TYPE-EXAMINATION"
+        },
+        {
+          "level": 3,
+          "text": "7. Administrative provisions"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX IV EC VERIFICATION"
+        },
+        {
+          "level": 3,
+          "text": "5. Verification by examination and testing of every product"
+        },
+        {
+          "level": 3,
+          "text": "6. Statistical verification"
+        },
+        {
+          "level": 3,
+          "text": "7. Administrative provisions"
+        },
+        {
+          "level": 3,
+          "text": "8. Application to devices in Class IIa"
+        },
+        {
+          "level": 3,
+          "text": "9. Application to devices referred to in Article 1(4a)"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX V EC DECLARATION OF CONFORMITY (Production quality assurance)"
+        },
+        {
+          "level": 3,
+          "text": "3. Quality system"
+        },
+        {
+          "level": 3,
+          "text": "4. Surveillance"
+        },
+        {
+          "level": 3,
+          "text": "5. Administrative provisions"
+        },
+        {
+          "level": 3,
+          "text": "6. Application to devices in Class IIa"
+        },
+        {
+          "level": 3,
+          "text": "7. Application to devices referred to in Article 1(4a)"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX VI EC DECLARATION OF CONFORMITY (Product quality assurance)"
+        },
+        {
+          "level": 3,
+          "text": "3. Quality system"
+        },
+        {
+          "level": 3,
+          "text": "4. Surveillance"
+        },
+        {
+          "level": 3,
+          "text": "5. Administrative provisions"
+        },
+        {
+          "level": 3,
+          "text": "6. Application to devices in Class IIa"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX VII EC DECLARATION OF CONFORMITY"
+        },
+        {
+          "level": 3,
+          "text": "6. Application to devices in Class IIa"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX VIII STATEMENT CONCERNING DEVICES FOR SPECIAL PURPOSES"
+        },
+        {
+          "level": 3,
+          "text": "2.1. for custom-made devices:"
+        },
+        {
+          "level": 3,
+          "text": "2.2. for devices intended for the clinical investigations covered by Annex X:"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX IX CLASSIFICATION CRITERIA"
+        },
+        {
+          "level": 3,
+          "text": "I. DEFINITIONS"
+        },
+        {
+          "level": 4,
+          "text": "1. Definitions for the classification rules"
+        },
+        {
+          "level": 5,
+          "text": "1.1. Duration"
+        },
+        {
+          "level": 5,
+          "text": "1.2. Invasive devices"
+        },
+        {
+          "level": 5,
+          "text": "1.3. Reusable surgical instrument"
+        },
+        {
+          "level": 5,
+          "text": "1.4. Active medical device"
+        },
+        {
+          "level": 5,
+          "text": "1.5. Active therapeutical device"
+        },
+        {
+          "level": 5,
+          "text": "1.6. Active device for diagnosis"
+        },
+        {
+          "level": 5,
+          "text": "1.7. Central circulatory system"
+        },
+        {
+          "level": 5,
+          "text": "1.8. Central nervous system"
+        },
+        {
+          "level": 3,
+          "text": "II. IMPLEMENTING RULES"
+        },
+        {
+          "level": 4,
+          "text": "2. Implementing rules"
+        },
+        {
+          "level": 3,
+          "text": "III. CLASSIFICATION"
+        },
+        {
+          "level": 4,
+          "text": "1. Non-invasive devices"
+        },
+        {
+          "level": 5,
+          "text": "1.1. Rule 1"
+        },
+        {
+          "level": 5,
+          "text": "1.2. Rule 2"
+        },
+        {
+          "level": 5,
+          "text": "1.3. Rule 3"
+        },
+        {
+          "level": 5,
+          "text": "1.4. Rule 4"
+        },
+        {
+          "level": 4,
+          "text": "2. Invasive devices"
+        },
+        {
+          "level": 5,
+          "text": "2.1. Rule 5"
+        },
+        {
+          "level": 5,
+          "text": "2.2. Rule 6"
+        },
+        {
+          "level": 5,
+          "text": "2.3. Rule 7"
+        },
+        {
+          "level": 5,
+          "text": "2.4. Rule 8"
+        },
+        {
+          "level": 4,
+          "text": "3. Additional rules applicable to active devices"
+        },
+        {
+          "level": 5,
+          "text": "3.1. Rule 9"
+        },
+        {
+          "level": 5,
+          "text": "3.2. Rule 10"
+        },
+        {
+          "level": 5,
+          "text": "Rule 11"
+        },
+        {
+          "level": 5,
+          "text": "3.3. Rule 12"
+        },
+        {
+          "level": 4,
+          "text": "4. Special Rules"
+        },
+        {
+          "level": 5,
+          "text": "4.1. Rule 13"
+        },
+        {
+          "level": 5,
+          "text": "4.2. Rule 14"
+        },
+        {
+          "level": 5,
+          "text": "4.3. Rule 15"
+        },
+        {
+          "level": 5,
+          "text": "4.4. Rule 16"
+        },
+        {
+          "level": 5,
+          "text": "4.5. Rule 17"
+        },
+        {
+          "level": 4,
+          "text": "5. Rule 18"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX X CLINICAL EVALUATION"
+        },
+        {
+          "level": 3,
+          "text": "1. General provisions"
+        },
+        {
+          "level": 3,
+          "text": "2. Clinical investigations"
+        },
+        {
+          "level": 4,
+          "text": "2.1. Objectives"
+        },
+        {
+          "level": 4,
+          "text": "2.2. Ethical considerations"
+        },
+        {
+          "level": 4,
+          "text": "2.3. Methods"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX XI CRITERIA TO BE MET FOR THE DESIGNATION OF NOTIFIED BODIES"
+        },
+        {
+          "level": 2,
+          "text": "ANNEX XII CE MARKING OF CONFORMITY"
+        }
+      ]
+    },
+    "GDPR_2016_679": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "REGULATION (EU) 2016/679 OF THE EUROPEAN PARLIAMENT AND OF THE COUNCIL of 27 April 2016 on the protection of natural persons with regard to the processing of personal data and on the free movement of such data, and repealing Directive 95/46/EC (General Data Protection Regulation)"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER I General provisions"
+        },
+        {
+          "level": 3,
+          "text": "Article 1 Subject-matter and objectives"
+        },
+        {
+          "level": 3,
+          "text": "Article 2 Material scope"
+        },
+        {
+          "level": 3,
+          "text": "Article 3 Territorial scope"
+        },
+        {
+          "level": 3,
+          "text": "Article 4 Definitions"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER II Principles"
+        },
+        {
+          "level": 3,
+          "text": "Article 5 Principles relating to processing of personal data"
+        },
+        {
+          "level": 3,
+          "text": "Article 6 Lawfulness of processing"
+        },
+        {
+          "level": 3,
+          "text": "Article 7 Conditions for consent"
+        },
+        {
+          "level": 3,
+          "text": "Article 8 Conditions applicable to child's consent in relation to information society services"
+        },
+        {
+          "level": 3,
+          "text": "Article 9 Processing of special categories of personal data"
+        },
+        {
+          "level": 3,
+          "text": "Article 10 Processing of personal data relating to criminal convictions and offences"
+        },
+        {
+          "level": 3,
+          "text": "Article 11 Processing which does not require identification"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER III Rights of the data subject"
+        },
+        {
+          "level": 3,
+          "text": "Section 1 Transparency and modalities"
+        },
+        {
+          "level": 4,
+          "text": "Article 12 Transparent information, communication and modalities for the exercise of the rights of the data subject"
+        },
+        {
+          "level": 3,
+          "text": "Section 2 Information and access to personal data"
+        },
+        {
+          "level": 4,
+          "text": "Article 13 Information to be provided where personal data are collected from the data subject"
+        },
+        {
+          "level": 4,
+          "text": "Article 14 Information to be provided where personal data have not been obtained from the data subject"
+        },
+        {
+          "level": 4,
+          "text": "Article 15 Right of access by the data subject"
+        },
+        {
+          "level": 3,
+          "text": "Section 3 Rectification and erasure"
+        },
+        {
+          "level": 4,
+          "text": "Article 16 Right to rectification"
+        },
+        {
+          "level": 4,
+          "text": "Article 17 Right to erasure (‘right to be forgotten’)"
+        },
+        {
+          "level": 4,
+          "text": "Article 18 Right to restriction of processing"
+        },
+        {
+          "level": 4,
+          "text": "Article 19 Notification obligation regarding rectification or erasure of personal data or restriction of processing"
+        },
+        {
+          "level": 4,
+          "text": "Article 20 Right to data portability"
+        },
+        {
+          "level": 3,
+          "text": "Section 4 Right to object and automated individual decision-making"
+        },
+        {
+          "level": 4,
+          "text": "Article 21 Right to object"
+        },
+        {
+          "level": 4,
+          "text": "Article 22 Automated individual decision-making, including profiling"
+        },
+        {
+          "level": 3,
+          "text": "Section 5 Restrictions"
+        },
+        {
+          "level": 4,
+          "text": "Article 23 Restrictions"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER IV Controller and processor"
+        },
+        {
+          "level": 3,
+          "text": "Section 1 General obligations"
+        },
+        {
+          "level": 4,
+          "text": "Article 24 Responsibility of the controller"
+        },
+        {
+          "level": 4,
+          "text": "Article 25 Data protection by design and by default"
+        },
+        {
+          "level": 4,
+          "text": "Article 26 Joint controllers"
+        },
+        {
+          "level": 4,
+          "text": "Article 27 Representatives of controllers or processors not established in the Union"
+        },
+        {
+          "level": 4,
+          "text": "Article 28 Processor"
+        },
+        {
+          "level": 4,
+          "text": "Article 29 Processing under the authority of the controller or processor"
+        },
+        {
+          "level": 4,
+          "text": "Article 30 Records of processing activities"
+        },
+        {
+          "level": 4,
+          "text": "Article 31 Cooperation with the supervisory authority"
+        },
+        {
+          "level": 3,
+          "text": "Section 2 Security of personal data"
+        },
+        {
+          "level": 4,
+          "text": "Article 32 Security of processing"
+        },
+        {
+          "level": 4,
+          "text": "Article 33 Notification of a personal data breach to the supervisory authority"
+        },
+        {
+          "level": 4,
+          "text": "Article 34 Communication of a personal data breach to the data subject"
+        },
+        {
+          "level": 3,
+          "text": "Section 3 Data protection impact assessment and prior consultation"
+        },
+        {
+          "level": 4,
+          "text": "Article 35 Data protection impact assessment"
+        },
+        {
+          "level": 4,
+          "text": "Article 36 Prior consultation"
+        },
+        {
+          "level": 3,
+          "text": "Section 4 Dat a protection officer"
+        },
+        {
+          "level": 4,
+          "text": "Article 37 Designation of the data protection officer"
+        },
+        {
+          "level": 4,
+          "text": "Article 38 Position of the data protection officer"
+        },
+        {
+          "level": 4,
+          "text": "Article 39 Tasks of the data protection officer"
+        },
+        {
+          "level": 3,
+          "text": "Section 5 Codes of conduct and certification"
+        },
+        {
+          "level": 4,
+          "text": "Article 40 Codes of conduct"
+        },
+        {
+          "level": 4,
+          "text": "Article 41 Monitoring of approved codes of conduct"
+        },
+        {
+          "level": 4,
+          "text": "Article 42 Certification"
+        },
+        {
+          "level": 4,
+          "text": "Article 43 Certification bodies"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER V Transfers of personal data to third countries or international organisations"
+        },
+        {
+          "level": 3,
+          "text": "Article 44 General principle for transfers"
+        },
+        {
+          "level": 3,
+          "text": "Article 45 Transfers on the basis of an adequacy decision"
+        },
+        {
+          "level": 3,
+          "text": "Article 46 Transfers subject to appropriate safeguards"
+        },
+        {
+          "level": 3,
+          "text": "Article 47 Binding corporate rules"
+        },
+        {
+          "level": 3,
+          "text": "Article 48 Transfers or disclosures not authorised by Union law"
+        },
+        {
+          "level": 3,
+          "text": "Article 49 Derogations for specific situations"
+        },
+        {
+          "level": 3,
+          "text": "Article 50 International cooperation for the protection of personal data"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER VI Independent supervisory authorities"
+        },
+        {
+          "level": 3,
+          "text": "Section 1 Independent status"
+        },
+        {
+          "level": 4,
+          "text": "Article 51 Supervisory authority"
+        },
+        {
+          "level": 4,
+          "text": "Article 52 Independence"
+        },
+        {
+          "level": 4,
+          "text": "Article 53 General conditions for the members of the supervisory authority"
+        },
+        {
+          "level": 4,
+          "text": "Article 54 Rules on the establishment of the supervisory authority"
+        },
+        {
+          "level": 3,
+          "text": "Section 2 Competence, tasks and powers"
+        },
+        {
+          "level": 4,
+          "text": "Article 55 Competence"
+        },
+        {
+          "level": 4,
+          "text": "Article 56 Competence of the lead supervisory authority"
+        },
+        {
+          "level": 4,
+          "text": "Article 57 Tasks"
+        },
+        {
+          "level": 4,
+          "text": "Article 58 Powers"
+        },
+        {
+          "level": 4,
+          "text": "Article 59 Activity reports"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER VII Cooperation and consistency"
+        },
+        {
+          "level": 3,
+          "text": "Section 1 Cooperation"
+        },
+        {
+          "level": 4,
+          "text": "Article 60 Cooperation between the lead supervisory authority and the other supervisory authorities concerned"
+        },
+        {
+          "level": 4,
+          "text": "Article 61 Mutual assistance"
+        },
+        {
+          "level": 4,
+          "text": "Article 62 Joint operations of supervisory authorities"
+        },
+        {
+          "level": 3,
+          "text": "Section 2 Consistency"
+        },
+        {
+          "level": 4,
+          "text": "Article 63 Consistency mechanism"
+        },
+        {
+          "level": 4,
+          "text": "Article 64 Opinion of the Board"
+        },
+        {
+          "level": 4,
+          "text": "Article 65 Dispute resolution by the Board"
+        },
+        {
+          "level": 4,
+          "text": "Article 66 Urgency procedure"
+        },
+        {
+          "level": 4,
+          "text": "Article 67 Exchange of information"
+        },
+        {
+          "level": 3,
+          "text": "Section 3 European data protection board"
+        },
+        {
+          "level": 4,
+          "text": "Article 68 European Data Protection Board"
+        },
+        {
+          "level": 4,
+          "text": "Article 69 Independence"
+        },
+        {
+          "level": 4,
+          "text": "Article 70 Tasks of the Board"
+        },
+        {
+          "level": 4,
+          "text": "Article 71 Reports"
+        },
+        {
+          "level": 4,
+          "text": "Article 72 Procedure"
+        },
+        {
+          "level": 4,
+          "text": "Article 73 Chair"
+        },
+        {
+          "level": 4,
+          "text": "Article 74 Tasks of the Chair"
+        },
+        {
+          "level": 4,
+          "text": "Article 75 Secretariat"
+        },
+        {
+          "level": 4,
+          "text": "Article 76 Confidentiality"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER VIII Remedies, liability and penalties"
+        },
+        {
+          "level": 3,
+          "text": "Article 77 Right to lodge a complaint with a supervisory authority"
+        },
+        {
+          "level": 3,
+          "text": "Article 78 Right to an effective judicial remedy against a supervisory authority"
+        },
+        {
+          "level": 3,
+          "text": "Article 79 Right to an effective judicial remedy against a controller or processor"
+        },
+        {
+          "level": 3,
+          "text": "Article 80 Representation of data subjects"
+        },
+        {
+          "level": 3,
+          "text": "Article 81 Suspension of proceedings"
+        },
+        {
+          "level": 3,
+          "text": "Article 82 Right to compensation and liability"
+        },
+        {
+          "level": 3,
+          "text": "Article 83 General conditions for imposing administrative fines"
+        },
+        {
+          "level": 3,
+          "text": "Article 84 Penalties"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER IX Provisions relating to specific processing situations"
+        },
+        {
+          "level": 3,
+          "text": "Article 85 Processing and freedom of expression and information"
+        },
+        {
+          "level": 3,
+          "text": "Article 86 Processing and public access to official documents"
+        },
+        {
+          "level": 3,
+          "text": "Article 87 Processing of the national identification number"
+        },
+        {
+          "level": 3,
+          "text": "Article 88 Processing in the context of employment"
+        },
+        {
+          "level": 3,
+          "text": "Article 89 Safeguards and derogations relating to processing for archiving purposes in the public interest, scientific or historical research purposes or statistical purposes"
+        },
+        {
+          "level": 3,
+          "text": "Article 90 Obligations of secrecy"
+        },
+        {
+          "level": 3,
+          "text": "Article 91 Existing data protection rules of churches and religious associations"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER X Delegated acts and implementing acts"
+        },
+        {
+          "level": 3,
+          "text": "Article 92 Exercise of the delegation"
+        },
+        {
+          "level": 3,
+          "text": "Article 93 Committee procedure"
+        },
+        {
+          "level": 2,
+          "text": "CHAPTER XI Final provisions"
+        },
+        {
+          "level": 3,
+          "text": "Article 94 Repeal of Directive 95/46/EC"
+        },
+        {
+          "level": 3,
+          "text": "Article 95 Relationship with Directive 2002/58/EC"
+        },
+        {
+          "level": 3,
+          "text": "Article 96 Relationship with previously concluded Agreements"
+        },
+        {
+          "level": 3,
+          "text": "Article 97 Commission reports"
+        },
+        {
+          "level": 3,
+          "text": "Article 98 Review of other Union legal acts on data protection"
+        },
+        {
+          "level": 3,
+          "text": "Article 99 Entry into force and application"
+        }
+      ]
+    },
+    "gov_nist_digital_identity": {
+      "tables": [
+        {
+          "page": 1
+        },
+        {
+          "page": 1
+        },
+        {
+          "page": 17
+        },
+        {
+          "page": 31
+        },
+        {
+          "page": 32
+        },
+        {
+          "page": 32
+        },
+        {
+          "page": 38
+        },
+        {
+          "page": 47
+        },
+        {
+          "page": 71
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "NIST SP 800-63-3, Digital Identity Guidelines"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "Acknowledgments"
+        },
+        {
+          "level": 2,
+          "text": "Table of Contents"
+        },
+        {
+          "level": 2,
+          "text": "Executive Summary"
+        },
+        {
+          "level": 2,
+          "text": "1 Purpose"
+        },
+        {
+          "level": 2,
+          "text": "2 Introduction"
+        },
+        {
+          "level": 3,
+          "text": "2.1 Applicability"
+        },
+        {
+          "level": 3,
+          "text": "2.2 Considerations, Other Requirements, and Flexibilities"
+        },
+        {
+          "level": 3,
+          "text": "2.3 A Few Limitations"
+        },
+        {
+          "level": 3,
+          "text": "2.4 How to Use this Suite of SPs"
+        },
+        {
+          "level": 3,
+          "text": "2.5 Change History"
+        },
+        {
+          "level": 4,
+          "text": "2.5.1 SP 800-63-1"
+        },
+        {
+          "level": 4,
+          "text": "2.5.2 SP 800-63-2"
+        },
+        {
+          "level": 4,
+          "text": "2.5.3 SP 800-63-3"
+        },
+        {
+          "level": 2,
+          "text": "3 Definitions and Abbreviations"
+        },
+        {
+          "level": 2,
+          "text": "4 Digital Identity Model"
+        },
+        {
+          "level": 3,
+          "text": "4.1 Overview"
+        },
+        {
+          "level": 3,
+          "text": "4.2 Enrollment and Identity Proofing"
+        },
+        {
+          "level": 3,
+          "text": "4.3 Authentication and Lifecycle Management"
+        },
+        {
+          "level": 4,
+          "text": "4.3.1 Authenticators"
+        },
+        {
+          "level": 4,
+          "text": "4.3.2 Credentials"
+        },
+        {
+          "level": 4,
+          "text": "4.3.3 Authentication Process"
+        },
+        {
+          "level": 3,
+          "text": "4.4 Federation and Assertions"
+        },
+        {
+          "level": 4,
+          "text": "4.4.1 Assertions"
+        },
+        {
+          "level": 4,
+          "text": "4.4.2 Relying Parties"
+        },
+        {
+          "level": 2,
+          "text": "5 Digital Identity Risk Management"
+        },
+        {
+          "level": 3,
+          "text": "5.1 Overview"
+        },
+        {
+          "level": 3,
+          "text": "5.2 Assurance Levels"
+        },
+        {
+          "level": 3,
+          "text": "5.3 Risk and Impacts"
+        },
+        {
+          "level": 4,
+          "text": "5.3.1 Business Process vs. Online Transaction"
+        },
+        {
+          "level": 4,
+          "text": "5.3.2 Impacts per Category"
+        },
+        {
+          "level": 3,
+          "text": "5.4 Risk Acceptance and Compensating Controls"
+        },
+        {
+          "level": 3,
+          "text": "5.5 Digital Identity Acceptance Statement"
+        },
+        {
+          "level": 3,
+          "text": "5.6 Migrating Identities"
+        },
+        {
+          "level": 2,
+          "text": "6 Selecting Assurance Levels"
+        },
+        {
+          "level": 3,
+          "text": "6.1 Selecting IAL"
+        },
+        {
+          "level": 3,
+          "text": "6.2 Selecting AAL"
+        },
+        {
+          "level": 3,
+          "text": "6.3 Selecting FAL"
+        },
+        {
+          "level": 3,
+          "text": "6.4 Combining xALs"
+        },
+        {
+          "level": 2,
+          "text": "7 Federation Considerations"
+        },
+        {
+          "level": 2,
+          "text": "8 References"
+        },
+        {
+          "level": 3,
+          "text": "8.1 General References"
+        },
+        {
+          "level": 3,
+          "text": "8.2 Standards"
+        },
+        {
+          "level": 3,
+          "text": "8.3 NIST Special Publications"
+        },
+        {
+          "level": 3,
+          "text": "8.4 Federal Information Processing Standards"
+        },
+        {
+          "level": 2,
+          "text": "Appendix A— Definitions and Abbreviations"
+        },
+        {
+          "level": 3,
+          "text": "A.1 Definitions"
+        },
+        {
+          "level": 3,
+          "text": "A.2 Abbreviations"
+        }
+      ]
+    },
+    "messy": {
+      "tables": [
+        {
+          "page": null
+        },
+        {
+          "page": null
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "messy.docx"
+        },
+        {
+          "level": 2,
+          "text": "第一章 总则"
+        },
+        {
+          "level": 3,
+          "text": "第一条 目的"
+        }
+      ]
+    },
+    "messy.pdf": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "messy.pdf"
+        },
+        {
+          "level": 2,
+          "text": "第一章 概述"
+        },
+        {
+          "level": 2,
+          "text": "第二章 背景"
+        },
+        {
+          "level": 2,
+          "text": "第三章 方法"
+        },
+        {
+          "level": 2,
+          "text": "第四章 实验"
+        },
+        {
+          "level": 2,
+          "text": "第五章 结果"
+        },
+        {
+          "level": 2,
+          "text": "第六章 结论"
+        }
+      ]
+    },
+    "messy.txt": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "messy.txt"
+        },
+        {
+          "level": 2,
+          "text": "第一章 总则"
+        },
+        {
+          "level": 2,
+          "text": "第二章 分则"
+        }
+      ]
+    },
+    "messy.xlsx": {
+      "tables": [
+        {
+          "page": 1
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "messy.xlsx"
+        },
+        {
+          "level": 2,
+          "text": "数据"
+        }
+      ]
+    },
+    "paper_attention": {
+      "tables": [
+        {
+          "page": 6
+        },
+        {
+          "page": 8
+        },
+        {
+          "page": 9
+        },
+        {
+          "page": 10
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Attention Is All You Need"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "1 Introduction"
+        },
+        {
+          "level": 2,
+          "text": "2 Background"
+        },
+        {
+          "level": 2,
+          "text": "3 Model Architecture"
+        },
+        {
+          "level": 3,
+          "text": "3.1 Encoder and Decoder Stacks"
+        },
+        {
+          "level": 3,
+          "text": "3.2 Attention"
+        },
+        {
+          "level": 4,
+          "text": "3.2.1 Scaled Dot-Product Attention"
+        },
+        {
+          "level": 4,
+          "text": "3.2.2 Multi-Head Attention"
+        },
+        {
+          "level": 4,
+          "text": "3.2.3 Applications of Attention in our Model"
+        },
+        {
+          "level": 3,
+          "text": "3.3 Position-wise Feed-Forward Networks"
+        },
+        {
+          "level": 3,
+          "text": "3.4 Embeddings and Softmax"
+        },
+        {
+          "level": 3,
+          "text": "3.5 Positional Encoding"
+        },
+        {
+          "level": 2,
+          "text": "4 Why Self-Attention"
+        },
+        {
+          "level": 2,
+          "text": "5 Training"
+        },
+        {
+          "level": 3,
+          "text": "5.1 Training Data and Batching"
+        },
+        {
+          "level": 3,
+          "text": "5.2 Hardware and Schedule"
+        },
+        {
+          "level": 3,
+          "text": "5.3 Optimizer"
+        },
+        {
+          "level": 3,
+          "text": "5.4 Regularization"
+        },
+        {
+          "level": 2,
+          "text": "6 Results"
+        },
+        {
+          "level": 3,
+          "text": "6.1 Machine Translation"
+        },
+        {
+          "level": 3,
+          "text": "6.2 Model Variations"
+        },
+        {
+          "level": 3,
+          "text": "6.3 English Constituency Parsing"
+        },
+        {
+          "level": 2,
+          "text": "7 Conclusion"
+        },
+        {
+          "level": 2,
+          "text": "Acknowledgements"
+        },
+        {
+          "level": 2,
+          "text": "References"
+        },
+        {
+          "level": 2,
+          "text": "Attention Visualizations"
+        }
+      ]
+    },
+    "paper_bert": {
+      "tables": [
+        {
+          "page": 6
+        },
+        {
+          "page": 7
+        },
+        {
+          "page": 7
+        },
+        {
+          "page": 7
+        },
+        {
+          "page": 8
+        },
+        {
+          "page": 9
+        },
+        {
+          "page": 9
+        },
+        {
+          "page": 16
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "1 Introduction"
+        },
+        {
+          "level": 2,
+          "text": "2 Related Work"
+        },
+        {
+          "level": 3,
+          "text": "2.1 Unsupervised Feature-based Approaches"
+        },
+        {
+          "level": 3,
+          "text": "2.2 Unsupervised Fine-tuning Approaches"
+        },
+        {
+          "level": 3,
+          "text": "2.3 Transfer Learning from Supervised Data"
+        },
+        {
+          "level": 2,
+          "text": "3 BERT"
+        },
+        {
+          "level": 3,
+          "text": "3.1 Pre-training BERT"
+        },
+        {
+          "level": 3,
+          "text": "3.2 Fine-tuning BERT"
+        },
+        {
+          "level": 2,
+          "text": "4 Experiments"
+        },
+        {
+          "level": 3,
+          "text": "4.1 GLUE"
+        },
+        {
+          "level": 3,
+          "text": "4.2 SQuAD v1.1"
+        },
+        {
+          "level": 3,
+          "text": "4.3 SQuAD v2.0"
+        },
+        {
+          "level": 3,
+          "text": "4.4 SWAG"
+        },
+        {
+          "level": 2,
+          "text": "5 Ablation Studies"
+        },
+        {
+          "level": 3,
+          "text": "5.1 Effect of Pre-training Tasks"
+        },
+        {
+          "level": 3,
+          "text": "5.2 Effect of Model Size"
+        },
+        {
+          "level": 3,
+          "text": "5.3 Feature-based Approach with BERT"
+        },
+        {
+          "level": 2,
+          "text": "6 Conclusion"
+        },
+        {
+          "level": 2,
+          "text": "References"
+        },
+        {
+          "level": 2,
+          "text": "Appendix for “BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding”"
+        },
+        {
+          "level": 3,
+          "text": "A Additional Details for BERT"
+        },
+        {
+          "level": 4,
+          "text": "A.1 Illustration of the Pre-training Tasks"
+        },
+        {
+          "level": 4,
+          "text": "A.2 Pre-training Procedure"
+        },
+        {
+          "level": 4,
+          "text": "A.3 Fine-tuning Procedure"
+        },
+        {
+          "level": 4,
+          "text": "A.4 Comparison of BERT, ELMo, and OpenAI GPT"
+        },
+        {
+          "level": 4,
+          "text": "A.5 Illustrations of Fine-tuning on Different Tasks"
+        },
+        {
+          "level": 3,
+          "text": "B Detailed Experimental Setup"
+        },
+        {
+          "level": 4,
+          "text": "B.1 Detailed Descriptions for the GLUE Benchmark Experiments"
+        },
+        {
+          "level": 3,
+          "text": "C Additional Ablation Studies"
+        },
+        {
+          "level": 4,
+          "text": "C.1 Effect of Number of Training Steps"
+        },
+        {
+          "level": 4,
+          "text": "C.2 Ablation for Different Masking Procedures"
+        }
+      ]
+    },
+    "医疗器械经营监督管理办法": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "医疗器械经营监督管理办法"
+        },
+        {
+          "level": 2,
+          "text": "第一章 总 则"
+        },
+        {
+          "level": 3,
+          "text": "第一条"
+        },
+        {
+          "level": 3,
+          "text": "第二条"
+        },
+        {
+          "level": 3,
+          "text": "第三条"
+        },
+        {
+          "level": 3,
+          "text": "第四条"
+        },
+        {
+          "level": 3,
+          "text": "第五条"
+        },
+        {
+          "level": 3,
+          "text": "第六条"
+        },
+        {
+          "level": 3,
+          "text": "第七条"
+        },
+        {
+          "level": 3,
+          "text": "第八条"
+        },
+        {
+          "level": 2,
+          "text": "第二章 经营许可与备案管理"
+        },
+        {
+          "level": 3,
+          "text": "第九条"
+        },
+        {
+          "level": 3,
+          "text": "第十条"
+        },
+        {
+          "level": 3,
+          "text": "第十一条"
+        },
+        {
+          "level": 3,
+          "text": "第十二条"
+        },
+        {
+          "level": 3,
+          "text": "第十三条"
+        },
+        {
+          "level": 3,
+          "text": "第十四条"
+        },
+        {
+          "level": 3,
+          "text": "第十五条"
+        },
+        {
+          "level": 3,
+          "text": "第十六条"
+        },
+        {
+          "level": 3,
+          "text": "第十七条"
+        },
+        {
+          "level": 3,
+          "text": "第十八条"
+        },
+        {
+          "level": 3,
+          "text": "第十九条"
+        },
+        {
+          "level": 3,
+          "text": "第二十条"
+        },
+        {
+          "level": 3,
+          "text": "第二十一条"
+        },
+        {
+          "level": 3,
+          "text": "第二十二条"
+        },
+        {
+          "level": 3,
+          "text": "第二十三条"
+        },
+        {
+          "level": 3,
+          "text": "第二十四条"
+        },
+        {
+          "level": 3,
+          "text": "第二十五条"
+        },
+        {
+          "level": 3,
+          "text": "第二十六条"
+        },
+        {
+          "level": 3,
+          "text": "第二十七条"
+        },
+        {
+          "level": 3,
+          "text": "第二十八条"
+        },
+        {
+          "level": 2,
+          "text": "第三章 经营质量管理"
+        },
+        {
+          "level": 3,
+          "text": "第二十九条"
+        },
+        {
+          "level": 3,
+          "text": "第三十条"
+        },
+        {
+          "level": 3,
+          "text": "第三十一条"
+        },
+        {
+          "level": 3,
+          "text": "第三十二条"
+        },
+        {
+          "level": 3,
+          "text": "第三十三条"
+        },
+        {
+          "level": 3,
+          "text": "第三十四条"
+        },
+        {
+          "level": 3,
+          "text": "第三十五条"
+        },
+        {
+          "level": 3,
+          "text": "第三十六条"
+        },
+        {
+          "level": 3,
+          "text": "第三十七条"
+        },
+        {
+          "level": 3,
+          "text": "第三十八条"
+        },
+        {
+          "level": 3,
+          "text": "第三十九条"
+        },
+        {
+          "level": 3,
+          "text": "第四十条"
+        },
+        {
+          "level": 3,
+          "text": "第四十一条"
+        },
+        {
+          "level": 3,
+          "text": "第四十二条"
+        },
+        {
+          "level": 3,
+          "text": "第四十三条"
+        },
+        {
+          "level": 3,
+          "text": "第四十四条"
+        },
+        {
+          "level": 3,
+          "text": "第四十五条"
+        },
+        {
+          "level": 2,
+          "text": "第四章 监督检查"
+        },
+        {
+          "level": 3,
+          "text": "第四十六条"
+        },
+        {
+          "level": 3,
+          "text": "第四十七条"
+        },
+        {
+          "level": 3,
+          "text": "第四十八条"
+        },
+        {
+          "level": 3,
+          "text": "第四十九条"
+        },
+        {
+          "level": 3,
+          "text": "第五十条"
+        },
+        {
+          "level": 3,
+          "text": "第五十一条"
+        },
+        {
+          "level": 3,
+          "text": "第五十二条"
+        },
+        {
+          "level": 3,
+          "text": "第五十三条"
+        },
+        {
+          "level": 3,
+          "text": "第五十四条"
+        },
+        {
+          "level": 3,
+          "text": "第五十五条"
+        },
+        {
+          "level": 3,
+          "text": "第五十六条"
+        },
+        {
+          "level": 3,
+          "text": "第五十七条"
+        },
+        {
+          "level": 3,
+          "text": "第五十八条"
+        },
+        {
+          "level": 3,
+          "text": "第五十九条"
+        },
+        {
+          "level": 3,
+          "text": "第六十条"
+        },
+        {
+          "level": 3,
+          "text": "第六十一条"
+        },
+        {
+          "level": 3,
+          "text": "第六十二条"
+        },
+        {
+          "level": 3,
+          "text": "第六十三条"
+        },
+        {
+          "level": 3,
+          "text": "第六十四条"
+        },
+        {
+          "level": 2,
+          "text": "第五章 法律责任"
+        },
+        {
+          "level": 3,
+          "text": "第六十五条"
+        },
+        {
+          "level": 3,
+          "text": "第六十六条"
+        },
+        {
+          "level": 3,
+          "text": "第六十七条"
+        },
+        {
+          "level": 3,
+          "text": "第六十八条"
+        },
+        {
+          "level": 3,
+          "text": "第六十九条"
+        },
+        {
+          "level": 3,
+          "text": "第七十条"
+        },
+        {
+          "level": 2,
+          "text": "第六章 附 则"
+        },
+        {
+          "level": 3,
+          "text": "第七十一条"
+        },
+        {
+          "level": 3,
+          "text": "第七十二条"
+        },
+        {
+          "level": 3,
+          "text": "第七十三条"
+        }
+      ]
+    },
+    "医疗器械经营质量管理规范": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "医疗器械经营质量管理规范"
+        },
+        {
+          "level": 2,
+          "text": "第一章 总则"
+        },
+        {
+          "level": 2,
+          "text": "第二章 质量管理体系建立与改进"
+        },
+        {
+          "level": 2,
+          "text": "第三章 职责与制度"
+        },
+        {
+          "level": 2,
+          "text": "第四章 人员与培训"
+        },
+        {
+          "level": 2,
+          "text": "第五章 设施与设备"
+        },
+        {
+          "level": 2,
+          "text": "第六章 采购、收货与验收"
+        },
+        {
+          "level": 2,
+          "text": "第七章 入库、贮存与检查"
+        },
+        {
+          "level": 2,
+          "text": "第八章 销售、出库与运输"
+        },
+        {
+          "level": 2,
+          "text": "第九章 售后服务"
+        },
+        {
+          "level": 2,
+          "text": "第十章 附则"
+        }
+      ]
+    },
+    "政府工作报告2026": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "政府工作报告——2026年3月5日在第十四届全国人民代表大会第四次会议上国务院总理 李强"
+        },
+        {
+          "level": 2,
+          "text": "一、2025年工作回顾"
+        },
+        {
+          "level": 2,
+          "text": "二、“十五五”时期主要目标和重大任务"
+        },
+        {
+          "level": 3,
+          "text": "（一）关于主要目标指标"
+        },
+        {
+          "level": 3,
+          "text": "（二）关于重大战略任务"
+        },
+        {
+          "level": 3,
+          "text": "（三）关于重大工程项目"
+        },
+        {
+          "level": 2,
+          "text": "三、2026年经济社会发展总体要求和政策取向"
+        },
+        {
+          "level": 2,
+          "text": "四、2026年政府工作任务"
+        },
+        {
+          "level": 3,
+          "text": "（一）着力建设强大国内市场。"
+        },
+        {
+          "level": 3,
+          "text": "（二）加紧培育壮大新动能。"
+        },
+        {
+          "level": 3,
+          "text": "（三）加快高水平科技自立自强。"
+        },
+        {
+          "level": 3,
+          "text": "（四）持续深化重点领域改革。"
+        },
+        {
+          "level": 3,
+          "text": "（五）进一步扩大高水平对外开放。"
+        },
+        {
+          "level": 3,
+          "text": "（六）扎实推进乡村全面振兴。"
+        },
+        {
+          "level": 3,
+          "text": "（七）推动新型城镇化和区域协调发展。"
+        },
+        {
+          "level": 3,
+          "text": "（八）更大力度保障和改善民生。"
+        },
+        {
+          "level": 3,
+          "text": "（九）加快推动全面绿色转型。"
+        },
+        {
+          "level": 3,
+          "text": "（十）加强重点领域风险防范化解和安全能力建设。"
+        }
+      ]
+    },
+    "resnet": {
+      "tables": [
+        {
+          "page": 5
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 7
+        },
+        {
+          "page": 8
+        },
+        {
+          "page": 8
+        },
+        {
+          "page": 11
+        },
+        {
+          "page": 11
+        },
+        {
+          "page": 11
+        },
+        {
+          "page": 11
+        },
+        {
+          "page": 12
+        },
+        {
+          "page": 12
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Deep Residual Learning for Image Recognition"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "1. Introduction"
+        },
+        {
+          "level": 2,
+          "text": "2. Related Work"
+        },
+        {
+          "level": 2,
+          "text": "3. Deep Residual Learning"
+        },
+        {
+          "level": 3,
+          "text": "3.1. Residual Learning"
+        },
+        {
+          "level": 3,
+          "text": "3.2. Identity Mapping by Shortcuts"
+        },
+        {
+          "level": 3,
+          "text": "3.3. Network Architectures"
+        },
+        {
+          "level": 3,
+          "text": "3.4. Implementation"
+        },
+        {
+          "level": 2,
+          "text": "4. Experiments"
+        },
+        {
+          "level": 3,
+          "text": "4.1. ImageNet Classification"
+        },
+        {
+          "level": 3,
+          "text": "4.2. CIFAR-10 and Analysis"
+        },
+        {
+          "level": 3,
+          "text": "4.3. Object Detection on PASCAL and MS COCO"
+        },
+        {
+          "level": 2,
+          "text": "References"
+        },
+        {
+          "level": 2,
+          "text": "A. Object Detection Baselines"
+        },
+        {
+          "level": 2,
+          "text": "B. Object Detection Improvements"
+        },
+        {
+          "level": 3,
+          "text": "ImageNet Detection"
+        },
+        {
+          "level": 2,
+          "text": "C. ImageNet Localization"
+        }
+      ]
+    },
+    "gan": {
+      "tables": [
+        {
+          "page": 6
+        },
+        {
+          "page": 7
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Generative Adversarial Nets"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "1 Introduction"
+        },
+        {
+          "level": 2,
+          "text": "2 Related work"
+        },
+        {
+          "level": 2,
+          "text": "3 Adversarial nets"
+        },
+        {
+          "level": 2,
+          "text": "4 Theoretical Results"
+        },
+        {
+          "level": 3,
+          "text": "4.1 Global Optimality of p_g = p_data"
+        },
+        {
+          "level": 3,
+          "text": "4.2 Convergence of Algorithm 1"
+        },
+        {
+          "level": 2,
+          "text": "5 Experiments"
+        },
+        {
+          "level": 2,
+          "text": "6 Advantages and disadvantages"
+        },
+        {
+          "level": 2,
+          "text": "7 Conclusions and future work"
+        },
+        {
+          "level": 2,
+          "text": "Acknowledgments"
+        },
+        {
+          "level": 2,
+          "text": "References"
+        }
+      ]
+    },
+    "rfc2616": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Hypertext Transfer Protocol -- HTTP/1.1"
+        },
+        {
+          "level": 2,
+          "text": "1 Introduction"
+        },
+        {
+          "level": 3,
+          "text": "1.1 Purpose"
+        },
+        {
+          "level": 3,
+          "text": "1.2 Requirements"
+        },
+        {
+          "level": 3,
+          "text": "1.3 Terminology"
+        },
+        {
+          "level": 3,
+          "text": "1.4 Overall Operation"
+        },
+        {
+          "level": 2,
+          "text": "2 Notational Conventions and Generic Grammar"
+        },
+        {
+          "level": 3,
+          "text": "2.1 Augmented BNF"
+        },
+        {
+          "level": 3,
+          "text": "2.2 Basic Rules"
+        },
+        {
+          "level": 2,
+          "text": "3 Protocol Parameters"
+        },
+        {
+          "level": 3,
+          "text": "3.1 HTTP Version"
+        },
+        {
+          "level": 3,
+          "text": "3.2 Uniform Resource Identifiers"
+        },
+        {
+          "level": 4,
+          "text": "3.2.1 General Syntax"
+        },
+        {
+          "level": 4,
+          "text": "3.2.2 http URL"
+        },
+        {
+          "level": 4,
+          "text": "3.2.3 URI Comparison"
+        },
+        {
+          "level": 3,
+          "text": "3.3 Date/Time Formats"
+        },
+        {
+          "level": 4,
+          "text": "3.3.1 Full Date"
+        },
+        {
+          "level": 4,
+          "text": "3.3.2 Delta Seconds"
+        },
+        {
+          "level": 3,
+          "text": "3.4 Character Sets"
+        },
+        {
+          "level": 4,
+          "text": "3.4.1 Missing Charset"
+        },
+        {
+          "level": 3,
+          "text": "3.5 Content Codings"
+        },
+        {
+          "level": 3,
+          "text": "3.6 Transfer Codings"
+        },
+        {
+          "level": 4,
+          "text": "3.6.1 Chunked Transfer Coding"
+        },
+        {
+          "level": 3,
+          "text": "3.7 Media Types"
+        },
+        {
+          "level": 4,
+          "text": "3.7.1 Canonicalization and Text Defaults"
+        },
+        {
+          "level": 4,
+          "text": "3.7.2 Multipart Types"
+        },
+        {
+          "level": 3,
+          "text": "3.8 Product Tokens"
+        },
+        {
+          "level": 3,
+          "text": "3.9 Quality Values"
+        },
+        {
+          "level": 3,
+          "text": "3.10 Language Tags"
+        },
+        {
+          "level": 3,
+          "text": "3.11 Entity Tags"
+        },
+        {
+          "level": 3,
+          "text": "3.12 Range Units"
+        },
+        {
+          "level": 2,
+          "text": "4 HTTP Message"
+        },
+        {
+          "level": 3,
+          "text": "4.1 Message Types"
+        },
+        {
+          "level": 3,
+          "text": "4.2 Message Headers"
+        },
+        {
+          "level": 3,
+          "text": "4.3 Message Body"
+        },
+        {
+          "level": 3,
+          "text": "4.4 Message Length"
+        },
+        {
+          "level": 3,
+          "text": "4.5 General Header Fields"
+        },
+        {
+          "level": 2,
+          "text": "5 Request"
+        },
+        {
+          "level": 3,
+          "text": "5.1 Request-Line"
+        },
+        {
+          "level": 4,
+          "text": "5.1.1 Method"
+        },
+        {
+          "level": 4,
+          "text": "5.1.2 Request-URI"
+        },
+        {
+          "level": 3,
+          "text": "5.2 The Resource Identified by a Request"
+        },
+        {
+          "level": 3,
+          "text": "5.3 Request Header Fields"
+        },
+        {
+          "level": 2,
+          "text": "6 Response"
+        },
+        {
+          "level": 3,
+          "text": "6.1 Status-Line"
+        },
+        {
+          "level": 4,
+          "text": "6.1.1 Status Code and Reason Phrase"
+        },
+        {
+          "level": 3,
+          "text": "6.2 Response Header Fields"
+        },
+        {
+          "level": 2,
+          "text": "7 Entity"
+        },
+        {
+          "level": 3,
+          "text": "7.1 Entity Header Fields"
+        },
+        {
+          "level": 3,
+          "text": "7.2 Entity Body"
+        },
+        {
+          "level": 4,
+          "text": "7.2.1 Type"
+        },
+        {
+          "level": 4,
+          "text": "7.2.2 Entity Length"
+        },
+        {
+          "level": 2,
+          "text": "8 Connections"
+        },
+        {
+          "level": 3,
+          "text": "8.1 Persistent Connections"
+        },
+        {
+          "level": 4,
+          "text": "8.1.1 Purpose"
+        },
+        {
+          "level": 4,
+          "text": "8.1.2 Overall Operation"
+        },
+        {
+          "level": 4,
+          "text": "8.1.3 Proxy Servers"
+        },
+        {
+          "level": 4,
+          "text": "8.1.4 Practical Considerations"
+        },
+        {
+          "level": 3,
+          "text": "8.2 Message Transmission Requirements"
+        },
+        {
+          "level": 4,
+          "text": "8.2.1 Persistent Connections and Flow Control"
+        },
+        {
+          "level": 4,
+          "text": "8.2.2 Monitoring Connections for Error Status Messages"
+        },
+        {
+          "level": 4,
+          "text": "8.2.3 Use of the 100 (Continue) Status"
+        },
+        {
+          "level": 2,
+          "text": "9 Method Definitions"
+        },
+        {
+          "level": 3,
+          "text": "9.1 Safe and Idempotent Methods"
+        },
+        {
+          "level": 4,
+          "text": "9.1.1 Safe Methods"
+        },
+        {
+          "level": 4,
+          "text": "9.1.2 Idempotent Methods"
+        },
+        {
+          "level": 3,
+          "text": "9.2 OPTIONS"
+        },
+        {
+          "level": 3,
+          "text": "9.3 GET"
+        },
+        {
+          "level": 3,
+          "text": "9.4 HEAD"
+        },
+        {
+          "level": 3,
+          "text": "9.5 POST"
+        },
+        {
+          "level": 3,
+          "text": "9.6 PUT"
+        },
+        {
+          "level": 3,
+          "text": "9.7 DELETE"
+        },
+        {
+          "level": 3,
+          "text": "9.8 TRACE"
+        },
+        {
+          "level": 3,
+          "text": "9.9 CONNECT"
+        },
+        {
+          "level": 2,
+          "text": "10 Status Code Definitions"
+        },
+        {
+          "level": 3,
+          "text": "10.1 Informational 1xx"
+        },
+        {
+          "level": 4,
+          "text": "10.1.1 100 Continue"
+        },
+        {
+          "level": 4,
+          "text": "10.1.2 101 Switching Protocols"
+        },
+        {
+          "level": 3,
+          "text": "10.2 Successful 2xx"
+        },
+        {
+          "level": 4,
+          "text": "10.2.1 200 OK"
+        },
+        {
+          "level": 4,
+          "text": "10.2.2 201 Created"
+        },
+        {
+          "level": 4,
+          "text": "10.2.3 202 Accepted"
+        },
+        {
+          "level": 4,
+          "text": "10.2.4 203 Non-Authoritative Information"
+        },
+        {
+          "level": 4,
+          "text": "10.2.5 204 No Content"
+        },
+        {
+          "level": 4,
+          "text": "10.2.6 205 Reset Content"
+        },
+        {
+          "level": 4,
+          "text": "10.2.7 206 Partial Content"
+        },
+        {
+          "level": 3,
+          "text": "10.3 Redirection 3xx"
+        },
+        {
+          "level": 4,
+          "text": "10.3.1 300 Multiple Choices"
+        },
+        {
+          "level": 4,
+          "text": "10.3.2 301 Moved Permanently"
+        },
+        {
+          "level": 4,
+          "text": "10.3.3 302 Found"
+        },
+        {
+          "level": 4,
+          "text": "10.3.4 303 See Other"
+        },
+        {
+          "level": 4,
+          "text": "10.3.5 304 Not Modified"
+        },
+        {
+          "level": 4,
+          "text": "10.3.6 305 Use Proxy"
+        },
+        {
+          "level": 4,
+          "text": "10.3.7 306 (Unused)"
+        },
+        {
+          "level": 4,
+          "text": "10.3.8 307 Temporary Redirect"
+        },
+        {
+          "level": 3,
+          "text": "10.4 Client Error 4xx"
+        },
+        {
+          "level": 4,
+          "text": "10.4.1 400 Bad Request"
+        },
+        {
+          "level": 4,
+          "text": "10.4.2 401 Unauthorized"
+        },
+        {
+          "level": 4,
+          "text": "10.4.3 402 Payment Required"
+        },
+        {
+          "level": 4,
+          "text": "10.4.4 403 Forbidden"
+        },
+        {
+          "level": 4,
+          "text": "10.4.5 404 Not Found"
+        },
+        {
+          "level": 4,
+          "text": "10.4.6 405 Method Not Allowed"
+        },
+        {
+          "level": 4,
+          "text": "10.4.7 406 Not Acceptable"
+        },
+        {
+          "level": 4,
+          "text": "10.4.8 407 Proxy Authentication Required"
+        },
+        {
+          "level": 4,
+          "text": "10.4.9 408 Request Timeout"
+        },
+        {
+          "level": 4,
+          "text": "10.4.10 409 Conflict"
+        },
+        {
+          "level": 4,
+          "text": "10.4.11 410 Gone"
+        },
+        {
+          "level": 4,
+          "text": "10.4.12 411 Length Required"
+        },
+        {
+          "level": 4,
+          "text": "10.4.13 412 Precondition Failed"
+        },
+        {
+          "level": 4,
+          "text": "10.4.14 413 Request Entity Too Large"
+        },
+        {
+          "level": 4,
+          "text": "10.4.15 414 Request-URI Too Long"
+        },
+        {
+          "level": 4,
+          "text": "10.4.16 415 Unsupported Media Type"
+        },
+        {
+          "level": 4,
+          "text": "10.4.17 416 Requested Range Not Satisfiable"
+        },
+        {
+          "level": 4,
+          "text": "10.4.18 417 Expectation Failed"
+        },
+        {
+          "level": 3,
+          "text": "10.5 Server Error 5xx"
+        },
+        {
+          "level": 4,
+          "text": "10.5.1 500 Internal Server Error"
+        },
+        {
+          "level": 4,
+          "text": "10.5.2 501 Not Implemented"
+        },
+        {
+          "level": 4,
+          "text": "10.5.3 502 Bad Gateway"
+        },
+        {
+          "level": 4,
+          "text": "10.5.4 503 Service Unavailable"
+        },
+        {
+          "level": 4,
+          "text": "10.5.5 504 Gateway Timeout"
+        },
+        {
+          "level": 4,
+          "text": "10.5.6 505 HTTP Version Not Supported"
+        },
+        {
+          "level": 2,
+          "text": "11 Access Authentication"
+        },
+        {
+          "level": 2,
+          "text": "12 Content Negotiation"
+        },
+        {
+          "level": 3,
+          "text": "12.1 Server-driven Negotiation"
+        },
+        {
+          "level": 3,
+          "text": "12.2 Agent-driven Negotiation"
+        },
+        {
+          "level": 3,
+          "text": "12.3 Transparent Negotiation"
+        },
+        {
+          "level": 2,
+          "text": "13 Caching in HTTP"
+        },
+        {
+          "level": 4,
+          "text": "13.1.1 Cache Correctness"
+        },
+        {
+          "level": 4,
+          "text": "13.1.2 Warnings"
+        },
+        {
+          "level": 4,
+          "text": "13.1.3 Cache-control Mechanisms"
+        },
+        {
+          "level": 4,
+          "text": "13.1.4 Explicit User Agent Warnings"
+        },
+        {
+          "level": 4,
+          "text": "13.1.5 Exceptions to the Rules and Warnings"
+        },
+        {
+          "level": 4,
+          "text": "13.1.6 Client-controlled Behavior"
+        },
+        {
+          "level": 3,
+          "text": "13.2 Expiration Model"
+        },
+        {
+          "level": 4,
+          "text": "13.2.1 Server-Specified Expiration"
+        },
+        {
+          "level": 4,
+          "text": "13.2.2 Heuristic Expiration"
+        },
+        {
+          "level": 4,
+          "text": "13.2.3 Age Calculations"
+        },
+        {
+          "level": 4,
+          "text": "13.2.4 Expiration Calculations"
+        },
+        {
+          "level": 4,
+          "text": "13.2.5 Disambiguating Expiration Values"
+        },
+        {
+          "level": 4,
+          "text": "13.2.6 Disambiguating Multiple Responses"
+        },
+        {
+          "level": 3,
+          "text": "13.3 Validation Model"
+        },
+        {
+          "level": 4,
+          "text": "13.3.1 Last-Modified Dates"
+        },
+        {
+          "level": 4,
+          "text": "13.3.2 Entity Tag Cache Validators"
+        },
+        {
+          "level": 4,
+          "text": "13.3.3 Weak and Strong Validators"
+        },
+        {
+          "level": 4,
+          "text": "13.3.5 Non-validating Conditionals"
+        },
+        {
+          "level": 3,
+          "text": "13.4 Response Cacheability"
+        },
+        {
+          "level": 3,
+          "text": "13.5 Constructing Responses From Caches"
+        },
+        {
+          "level": 4,
+          "text": "13.5.1 End-to-end and Hop-by-hop Headers"
+        },
+        {
+          "level": 4,
+          "text": "13.5.2 Non-modifiable Headers"
+        },
+        {
+          "level": 4,
+          "text": "13.5.3 Combining Headers"
+        },
+        {
+          "level": 4,
+          "text": "13.5.4 Combining Byte Ranges"
+        },
+        {
+          "level": 3,
+          "text": "13.6 Caching Negotiated Responses"
+        },
+        {
+          "level": 3,
+          "text": "13.7 Shared and Non-Shared Caches"
+        },
+        {
+          "level": 3,
+          "text": "13.8 Errors or Incomplete Response Cache Behavior"
+        },
+        {
+          "level": 3,
+          "text": "13.9 Side Effects of GET and HEAD"
+        },
+        {
+          "level": 3,
+          "text": "13.10 Invalidation After Updates or Deletions"
+        },
+        {
+          "level": 3,
+          "text": "13.11 Write-Through Mandatory"
+        },
+        {
+          "level": 3,
+          "text": "13.12 Cache Replacement"
+        },
+        {
+          "level": 3,
+          "text": "13.13 History Lists"
+        },
+        {
+          "level": 2,
+          "text": "14 Header Field Definitions"
+        },
+        {
+          "level": 3,
+          "text": "14.1 Accept"
+        },
+        {
+          "level": 3,
+          "text": "14.2 Accept-Charset"
+        },
+        {
+          "level": 3,
+          "text": "14.3 Accept-Encoding"
+        },
+        {
+          "level": 3,
+          "text": "14.4 Accept-Language"
+        },
+        {
+          "level": 3,
+          "text": "14.5 Accept-Ranges"
+        },
+        {
+          "level": 3,
+          "text": "14.6 Age"
+        },
+        {
+          "level": 3,
+          "text": "14.7 Allow"
+        },
+        {
+          "level": 3,
+          "text": "14.8 Authorization"
+        },
+        {
+          "level": 3,
+          "text": "14.9 Cache-Control"
+        },
+        {
+          "level": 4,
+          "text": "14.9.1 What is Cacheable"
+        },
+        {
+          "level": 4,
+          "text": "14.9.2 What May be Stored by Caches"
+        },
+        {
+          "level": 4,
+          "text": "14.9.3 Modifications of the Basic Expiration Mechanism"
+        },
+        {
+          "level": 4,
+          "text": "14.9.4 Cache Revalidation and Reload Controls"
+        },
+        {
+          "level": 4,
+          "text": "14.9.5 No-Transform Directive"
+        },
+        {
+          "level": 4,
+          "text": "14.9.6 Cache Control Extensions"
+        },
+        {
+          "level": 3,
+          "text": "14.10 Connection"
+        },
+        {
+          "level": 3,
+          "text": "14.11 Content-Encoding"
+        },
+        {
+          "level": 3,
+          "text": "14.12 Content-Language"
+        },
+        {
+          "level": 3,
+          "text": "14.13 Content-Length"
+        },
+        {
+          "level": 3,
+          "text": "14.14 Content-Location"
+        },
+        {
+          "level": 3,
+          "text": "14.15 Content-MD5"
+        },
+        {
+          "level": 3,
+          "text": "14.16 Content-Range"
+        },
+        {
+          "level": 3,
+          "text": "14.17 Content-Type"
+        },
+        {
+          "level": 3,
+          "text": "14.18 Date"
+        },
+        {
+          "level": 4,
+          "text": "14.18.1 Clockless Origin Server Operation"
+        },
+        {
+          "level": 3,
+          "text": "14.19 ETag"
+        },
+        {
+          "level": 3,
+          "text": "14.20 Expect"
+        },
+        {
+          "level": 3,
+          "text": "14.21 Expires"
+        },
+        {
+          "level": 3,
+          "text": "14.22 From"
+        },
+        {
+          "level": 3,
+          "text": "14.23 Host"
+        },
+        {
+          "level": 3,
+          "text": "14.24 If-Match"
+        },
+        {
+          "level": 3,
+          "text": "14.25 If-Modified-Since"
+        },
+        {
+          "level": 3,
+          "text": "14.26 If-None-Match"
+        },
+        {
+          "level": 3,
+          "text": "14.27 If-Range"
+        },
+        {
+          "level": 3,
+          "text": "14.28 If-Unmodified-Since"
+        },
+        {
+          "level": 3,
+          "text": "14.29 Last-Modified"
+        },
+        {
+          "level": 3,
+          "text": "14.30 Location"
+        },
+        {
+          "level": 3,
+          "text": "14.31 Max-Forwards"
+        },
+        {
+          "level": 3,
+          "text": "14.32 Pragma"
+        },
+        {
+          "level": 3,
+          "text": "14.33 Proxy-Authenticate"
+        },
+        {
+          "level": 3,
+          "text": "14.34 Proxy-Authorization"
+        },
+        {
+          "level": 3,
+          "text": "14.35 Range"
+        },
+        {
+          "level": 4,
+          "text": "14.35.1 Byte Ranges"
+        },
+        {
+          "level": 4,
+          "text": "14.35.2 Range Retrieval Requests"
+        },
+        {
+          "level": 3,
+          "text": "14.36 Referer"
+        },
+        {
+          "level": 3,
+          "text": "14.37 Retry-After"
+        },
+        {
+          "level": 3,
+          "text": "14.38 Server"
+        },
+        {
+          "level": 3,
+          "text": "14.39 TE"
+        },
+        {
+          "level": 3,
+          "text": "14.40 Trailer"
+        },
+        {
+          "level": 3,
+          "text": "14.41 Transfer-Encoding"
+        },
+        {
+          "level": 3,
+          "text": "14.42 Upgrade"
+        },
+        {
+          "level": 3,
+          "text": "14.43 User-Agent"
+        },
+        {
+          "level": 3,
+          "text": "14.44 Vary"
+        },
+        {
+          "level": 3,
+          "text": "14.45 Via"
+        },
+        {
+          "level": 3,
+          "text": "14.46 Warning"
+        },
+        {
+          "level": 3,
+          "text": "14.47 WWW-Authenticate"
+        },
+        {
+          "level": 2,
+          "text": "15 Security Considerations"
+        },
+        {
+          "level": 3,
+          "text": "15.1 Personal Information"
+        },
+        {
+          "level": 4,
+          "text": "15.1.1 Abuse of Server Log Information"
+        },
+        {
+          "level": 4,
+          "text": "15.1.2 Transfer of Sensitive Information"
+        },
+        {
+          "level": 4,
+          "text": "15.1.3 Encoding Sensitive Information in URI's"
+        },
+        {
+          "level": 4,
+          "text": "15.1.4 Privacy Issues Connected to Accept Headers"
+        },
+        {
+          "level": 3,
+          "text": "15.2 Attacks Based On File and Path Names"
+        },
+        {
+          "level": 3,
+          "text": "15.3 DNS Spoofing"
+        },
+        {
+          "level": 3,
+          "text": "15.4 Location Headers and Spoofing"
+        },
+        {
+          "level": 3,
+          "text": "15.5 Content-Disposition Issues"
+        },
+        {
+          "level": 3,
+          "text": "15.6 Authentication Credentials and Idle Clients"
+        },
+        {
+          "level": 3,
+          "text": "15.7 Proxies and Caching"
+        },
+        {
+          "level": 4,
+          "text": "15.7.1 Denial of Service Attacks on Proxies"
+        },
+        {
+          "level": 2,
+          "text": "16 Acknowledgments"
+        },
+        {
+          "level": 2,
+          "text": "17 References"
+        },
+        {
+          "level": 2,
+          "text": "18 Authors' Addresses"
+        },
+        {
+          "level": 2,
+          "text": "19 Appendices"
+        },
+        {
+          "level": 3,
+          "text": "19.1 Internet Media Type message/http and application/http"
+        },
+        {
+          "level": 3,
+          "text": "19.2 Internet Media Type multipart/byteranges"
+        },
+        {
+          "level": 3,
+          "text": "19.3 Tolerant Applications"
+        },
+        {
+          "level": 3,
+          "text": "19.4 Differences Between HTTP Entities and RFC 2045 Entities"
+        },
+        {
+          "level": 4,
+          "text": "19.4.1 MIME-Version"
+        },
+        {
+          "level": 4,
+          "text": "19.4.2 Conversion to Canonical Form"
+        },
+        {
+          "level": 4,
+          "text": "19.4.3 Conversion of Date Formats"
+        },
+        {
+          "level": 4,
+          "text": "19.4.4 Introduction of Content-Encoding"
+        },
+        {
+          "level": 4,
+          "text": "19.4.5 No Content-Transfer-Encoding"
+        },
+        {
+          "level": 4,
+          "text": "19.4.6 Introduction of Transfer-Encoding"
+        },
+        {
+          "level": 4,
+          "text": "19.4.7 MHTML and Line Length Limitations"
+        },
+        {
+          "level": 3,
+          "text": "19.5 Additional Features"
+        },
+        {
+          "level": 4,
+          "text": "19.5.1 Content-Disposition"
+        },
+        {
+          "level": 3,
+          "text": "19.6 Compatibility with Previous Versions"
+        },
+        {
+          "level": 4,
+          "text": "19.6.1 Changes from HTTP/1.0"
+        },
+        {
+          "level": 4,
+          "text": "19.6.2 Compatibility with HTTP/1.0 Persistent Connections"
+        },
+        {
+          "level": 4,
+          "text": "19.6.3 Changes from RFC 2068"
+        },
+        {
+          "level": 2,
+          "text": "20 Index"
+        },
+        {
+          "level": 2,
+          "text": "21 Full Copyright Statement"
+        }
+      ]
+    },
+    "rfc791": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "INTERNET PROTOCOL"
+        },
+        {
+          "level": 2,
+          "text": "PREFACE"
+        },
+        {
+          "level": 2,
+          "text": "1. INTRODUCTION"
+        },
+        {
+          "level": 3,
+          "text": "1.1 Motivation"
+        },
+        {
+          "level": 3,
+          "text": "1.2 Scope"
+        },
+        {
+          "level": 3,
+          "text": "1.3 Interfaces"
+        },
+        {
+          "level": 3,
+          "text": "1.4 Operation"
+        },
+        {
+          "level": 2,
+          "text": "2. OVERVIEW"
+        },
+        {
+          "level": 3,
+          "text": "2.1 Relation to Other Protocols"
+        },
+        {
+          "level": 3,
+          "text": "2.2 Model of Operation"
+        },
+        {
+          "level": 3,
+          "text": "2.3 Function Description"
+        },
+        {
+          "level": 3,
+          "text": "2.4 Gateways"
+        },
+        {
+          "level": 2,
+          "text": "3. SPECIFICATION"
+        },
+        {
+          "level": 3,
+          "text": "3.1 Internet Header Format"
+        },
+        {
+          "level": 3,
+          "text": "3.2 Discussion"
+        },
+        {
+          "level": 3,
+          "text": "3.3 Interfaces"
+        },
+        {
+          "level": 2,
+          "text": "APPENDIX A: Examples & Scenarios"
+        },
+        {
+          "level": 2,
+          "text": "APPENDIX B: Data Transmission Order"
+        },
+        {
+          "level": 2,
+          "text": "GLOSSARY"
+        }
+      ]
+    },
+    "rfc793": {
+      "tables": [],
+      "headings": [
+        {
+          "level": 1,
+          "text": "TRANSMISSION CONTROL PROTOCOL"
+        },
+        {
+          "level": 2,
+          "text": "PREFACE"
+        },
+        {
+          "level": 2,
+          "text": "1. INTRODUCTION"
+        },
+        {
+          "level": 3,
+          "text": "1.1 Motivation"
+        },
+        {
+          "level": 3,
+          "text": "1.2 Scope"
+        },
+        {
+          "level": 3,
+          "text": "1.3 About This Document"
+        },
+        {
+          "level": 3,
+          "text": "1.4 Interfaces"
+        },
+        {
+          "level": 3,
+          "text": "1.5 Operation"
+        },
+        {
+          "level": 2,
+          "text": "2. PHILOSOPHY"
+        },
+        {
+          "level": 3,
+          "text": "2.1 Elements of the Internetwork System"
+        },
+        {
+          "level": 3,
+          "text": "2.2 Model of Operation"
+        },
+        {
+          "level": 3,
+          "text": "2.3 The Host Environment"
+        },
+        {
+          "level": 3,
+          "text": "2.4 Interfaces"
+        },
+        {
+          "level": 3,
+          "text": "2.5 Relation to Other Protocols"
+        },
+        {
+          "level": 3,
+          "text": "2.6 Reliable Communication"
+        },
+        {
+          "level": 3,
+          "text": "2.7 Connection Establishment and Clearing"
+        },
+        {
+          "level": 3,
+          "text": "2.8 Data Communication"
+        },
+        {
+          "level": 3,
+          "text": "2.9 Precedence and Security"
+        },
+        {
+          "level": 3,
+          "text": "2.10 Robustness Principle"
+        },
+        {
+          "level": 2,
+          "text": "3. FUNCTIONAL SPECIFICATION"
+        },
+        {
+          "level": 3,
+          "text": "3.1 Header Format"
+        },
+        {
+          "level": 3,
+          "text": "3.2 Terminology"
+        },
+        {
+          "level": 3,
+          "text": "3.3 Sequence Numbers"
+        },
+        {
+          "level": 3,
+          "text": "3.4 Establishing a connection"
+        },
+        {
+          "level": 3,
+          "text": "3.5 Closing a Connection"
+        },
+        {
+          "level": 3,
+          "text": "3.6 Precedence and Security"
+        },
+        {
+          "level": 3,
+          "text": "3.7 Data Communication"
+        },
+        {
+          "level": 3,
+          "text": "3.8 Interfaces"
+        },
+        {
+          "level": 3,
+          "text": "3.9 Event Processing"
+        },
+        {
+          "level": 2,
+          "text": "GLOSSARY"
+        },
+        {
+          "level": 2,
+          "text": "REFERENCES"
+        }
+      ]
+    },
+    "autogen_paper": {
+      "tables": [
+        {
+          "page": null
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation"
+        },
+        {
+          "level": 2,
+          "text": "Abstract"
+        },
+        {
+          "level": 2,
+          "text": "Introduction"
+        },
+        {
+          "level": 3,
+          "text": "d666f1f7-46cb-42bd-9a39-9a39cf2a509f"
+        }
+      ]
+    },
+    "sample_spreadsheet": {
+      "tables": [
+        {
+          "page": 1
+        },
+        {
+          "page": 2
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "sample_spreadsheet.xlsx"
+        },
+        {
+          "level": 2,
+          "text": "Sheet1"
+        },
+        {
+          "level": 2,
+          "text": "09060124-b5e7-4717-9d07-3c046eb"
+        }
+      ]
+    },
+    "sample1": {
+      "tables": [
+        {
+          "page": null
+        },
+        {
+          "page": null
+        },
+        {
+          "page": null
+        },
+        {
+          "page": null
+        },
+        {
+          "page": null
+        },
+        {
+          "page": null
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Demonstration of DOCX support in calibre"
+        },
+        {
+          "level": 2,
+          "text": "Text Formatting"
+        },
+        {
+          "level": 3,
+          "text": "Inline formatting"
+        },
+        {
+          "level": 3,
+          "text": "Fun with fonts"
+        },
+        {
+          "level": 3,
+          "text": "Paragraph level formatting"
+        },
+        {
+          "level": 2,
+          "text": "Tables"
+        },
+        {
+          "level": 2,
+          "text": "Structural Elements"
+        },
+        {
+          "level": 3,
+          "text": "Footnotes & Endnotes"
+        },
+        {
+          "level": 3,
+          "text": "Dropcaps"
+        },
+        {
+          "level": 3,
+          "text": "Links"
+        },
+        {
+          "level": 3,
+          "text": "Table of Contents"
+        },
+        {
+          "level": 2,
+          "text": "Images"
+        },
+        {
+          "level": 2,
+          "text": "Lists"
+        },
+        {
+          "level": 3,
+          "text": "Bulleted List"
+        },
+        {
+          "level": 3,
+          "text": "Numbered List"
+        },
+        {
+          "level": 3,
+          "text": "Multi-level Lists"
+        },
+        {
+          "level": 3,
+          "text": "Continued Lists"
+        }
+      ]
+    },
+    "中芯国际集成电路制造有限公司2026 年第三季度报告": {
+      "tables": [
+        {
+          "page": 3
+        },
+        {
+          "page": 3
+        },
+        {
+          "page": 3
+        },
+        {
+          "page": 4
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 5
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 6
+        },
+        {
+          "page": 7
+        },
+        {
+          "page": 8
+        },
+        {
+          "page": 9
+        },
+        {
+          "page": 10
+        },
+        {
+          "page": 13
+        },
+        {
+          "page": 15
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "中芯国际集成电路制造有限公司 2026 年第三季度报告"
+        },
+        {
+          "level": 1,
+          "text": "重要内容提示"
+        },
+        {
+          "level": 2,
+          "text": "第三季度财务报表是否经审计"
+        },
+        {
+          "level": 2,
+          "text": "除非另有说明，本报告财务数据按中国企业会计准则编制并呈列。"
+        },
+        {
+          "level": 2,
+          "text": "前瞻性陈述的风险声明"
+        },
+        {
+          "level": 1,
+          "text": "一、公司基本情况"
+        },
+        {
+          "level": 2,
+          "text": "管理层评论及2026 年第四季指引"
+        },
+        {
+          "level": 1,
+          "text": "二、主要财务数据"
+        },
+        {
+          "level": 2,
+          "text": "（一）主要会计数据和财务指标"
+        },
+        {
+          "level": 2,
+          "text": "（二）主要会计数据、财务指标发生变动的情况、原因"
+        },
+        {
+          "level": 2,
+          "text": "（三）其他数据及指标"
+        },
+        {
+          "level": 3,
+          "text": "主营业务收入分析"
+        },
+        {
+          "level": 3,
+          "text": "晶圆收入分析"
+        },
+        {
+          "level": 3,
+          "text": "其他指标"
+        },
+        {
+          "level": 2,
+          "text": "（四）非经常性损益项目和金额"
+        },
+        {
+          "level": 2,
+          "text": "（五）境内外会计准则下会计数据差异"
+        },
+        {
+          "level": 1,
+          "text": "三、股东信息"
+        },
+        {
+          "level": 2,
+          "text": "（一）普通股股东总数和表决权恢复的优先股股东数量及前十名股东持股情况表"
+        },
+        {
+          "level": 1,
+          "text": "四、其他提醒事项"
+        },
+        {
+          "level": 1,
+          "text": "五、季度财务报表"
+        },
+        {
+          "level": 2,
+          "text": "（一）审计意见类型"
+        },
+        {
+          "level": 2,
+          "text": "（二）财务报表"
+        },
+        {
+          "level": 3,
+          "text": "合并资产负债表"
+        },
+        {
+          "level": 3,
+          "text": "合并利润表"
+        },
+        {
+          "level": 3,
+          "text": "合并现金流量表"
+        },
+        {
+          "level": 2,
+          "text": "2026 年起首次执行新会计准则或准则解释等涉及调整首次执行当年年初的财务报表"
+        }
+      ]
+    }
   }
 }
