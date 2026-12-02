@@ -2,7 +2,7 @@
 
 > [中文版点击这里](benchmark.zh-CN.md)
 
-> **Disclosure**: This report is written by the allmarkdown developers. The samples and checks relate to the project's optimization direction, so the results may be biased in favor of allmarkdown; please do not treat this as a neutral third-party evaluation. allmarkdown has no dedicated branch for any individual sample: heading recognition combines numbering patterns, context, and whatever layout/style cues the format provides, and PDF table recognition uses generic cues such as page ruling lines, text alignment, and cell geometry. Sample selection, ground-truth definition, and matching rules all affect every tool's score, so the numbers only describe this sample set under the current rules, not general capability on all documents. The evaluation script and ground truth are open; the synthetic samples can be regenerated, while the real originals are not shipped with the repository and an exact rerun requires obtaining the same files (see 1.5).
+> **Disclosure**: This report is written by the allmarkdown developers. The samples and checks relate to the project's optimization direction, so the results may be biased in favor of allmarkdown; please do not treat this as a neutral third-party evaluation. allmarkdown has no dedicated branch for any individual sample: heading recognition combines numbering patterns, context, and whatever layout/style cues the format provides, and PDF table recognition uses generic cues such as page ruling lines, text alignment, and cell geometry. Sample selection, ground-truth definition, and matching rules all affect every tool's score, so the numbers only describe this sample set under the current rules, not general capability on all documents. The evaluation script and ground truth are open; the synthetic samples can be regenerated, while the real originals other than `sample1.docx` and `sample_spreadsheet.xlsx` are not shipped with the repository and an exact rerun requires obtaining the same files (see 1.5).
 
 ## 1. Overview
 
@@ -38,7 +38,7 @@ That gives 26 samples in total (9 synthetic + 17 real). Note that the content-fi
 
 ### 1.5 How to reproduce
 
-The real evaluation documents are excluded from the repository by `.gitignore` (copyright and size). The evaluation script generates the synthetic samples; their inputs and checks can be rerun as-is. For the real samples, the ground truth and scores are tied to the specific originals, and exact reproduction requires obtaining the same files as the evaluation; similar documents found via the public sources below are not substitutes for the originals, and swapping them in yields a different set of results. Place the originals in `examples/samples/real/`:
+`sample1.docx` and `sample_spreadsheet.xlsx` are small enough to redistribute and are shipped with the repository. The other real evaluation documents are excluded by `.gitignore` (copyright and size). The evaluation script generates the synthetic samples; their inputs and checks can be rerun as-is. For the real samples, the ground truth and scores are tied to the specific originals, and exact reproduction requires obtaining the same files as the evaluation; similar documents found via the public sources below are not substitutes for the originals, and swapping them in yields a different set of results. Place the originals in `examples/samples/real/`:
 
 | Sample | How to obtain |
 | --- | --- |
@@ -51,8 +51,8 @@ The real evaluation documents are excluded from the repository by `.gitignore` (
 | 医疗器械经营监督管理办法 / 医疗器械经营质量管理规范 | National Medical Products Administration (NMPA) website |
 | 政府工作报告2026.txt | Chinese government website (gov.cn) |
 | 中芯国际集成电路制造有限公司2026 年第三季度报告.pdf | Listed-company quarterly report; download from cninfo (cninfo.com.cn) |
-| sample1.docx | Mixed-content docx collected in the field |
-| sample_spreadsheet.xlsx | Spreadsheet document |
+
+The table lists only documents you need to obtain yourself; `sample1.docx` and `sample_spreadsheet.xlsx` are already in the repository.
 
 ## 2. Test environment
 

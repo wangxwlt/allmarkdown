@@ -61,7 +61,13 @@ Heading recognition is heuristic inference: the goal is to recall real headings 
 
 ## Installation
 
-Install from source:
+From PyPI:
+
+```bash
+pip install allmarkdown
+```
+
+From source:
 
 ```bash
 git clone https://github.com/wangxwlt/allmarkdown.git
@@ -73,6 +79,22 @@ Development install (with test dependencies):
 
 ```bash
 pip install -e ".[test]"
+```
+
+### Docker
+
+The image ships the `allmarkdown` CLI. Mount the directory you want to convert and pass paths relative to the mount point:
+
+```bash
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/file.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/docs -o /data/markdown
+```
+
+Image tags follow releases (`0.0.1`, `v0.0.1`, plus `sha-<commit>`). If `docker pull` is denied, set the package visibility to public under the repository's Packages settings. To build locally instead:
+
+```bash
+docker build -t allmarkdown .
+docker run --rm -v "$PWD":/data allmarkdown /data/file.pdf -o /data/out
 ```
 
 ## Command line

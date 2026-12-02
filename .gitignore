@@ -18,6 +18,7 @@ htmlcov/
 # 真实评测文档（本地保留，不进仓库，仅用于横向评测）
 examples/samples/real/*
 !examples/samples/real/sample_spreadsheet.xlsx
+!examples/samples/real/sample1.docx
 
 # 横向评测输出（本地生成）
 examples/benchmark_output/

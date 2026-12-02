@@ -31,7 +31,13 @@ Please make sure all tests pass before submitting a pull request.
 
 ## Code style
 
-There is no dedicated linter configured yet. In the meantime, please:
+Linting uses `ruff`, configured in `pyproject.toml`:
+
+```bash
+ruff check allmarkdown tests
+```
+
+Please:
 
 - Keep comments in English.
 - Match the style of the surrounding code.
@@ -57,7 +63,7 @@ problem.
 
 1. Create a branch off `main`.
 2. Make your changes, add tests if applicable.
-3. Run `pytest` locally.
+3. Run `ruff check allmarkdown tests` and `pytest` locally.
 4. Push your branch and open a pull request with a clear description of what
    changed and why.
 

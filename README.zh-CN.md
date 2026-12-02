@@ -61,6 +61,12 @@
 
 ## 安装
 
+从 PyPI 安装：
+
+```bash
+pip install allmarkdown
+```
+
 从源码安装：
 
 ```bash
@@ -73,6 +79,22 @@ pip install .
 
 ```bash
 pip install -e ".[test]"
+```
+
+### Docker
+
+镜像内置 `allmarkdown` 命令行。把要转换的目录挂载进容器，参数里使用挂载后的路径：
+
+```bash
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/文件.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.1 /data/docs -o /data/markdown
+```
+
+镜像标签跟随发布版本（`0.0.1`、`v0.0.1`，另有 `sha-<commit>`）。若 `docker pull` 被拒绝，需在仓库的 Packages 设置里把该镜像可见性改为 Public。也可以本地构建：
+
+```bash
+docker build -t allmarkdown .
+docker run --rm -v "$PWD":/data allmarkdown /data/文件.pdf -o /data/out
 ```
 
 ## 命令行用法

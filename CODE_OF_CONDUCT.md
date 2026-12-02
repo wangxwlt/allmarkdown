@@ -59,8 +59,9 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-9843936+wangxwlt@users.noreply.github.com.
+reported privately to the community leaders responsible for enforcement through
+GitHub's "Report a vulnerability" feature on the Security tab of this repository
+(see [SECURITY.md](SECURITY.md)). Reports are handled confidentially.
 
 All complaints will be reviewed and investigated promptly and fairly.
 
