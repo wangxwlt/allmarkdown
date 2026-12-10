@@ -1477,9 +1477,12 @@ def _infer_heading_levels(numbered_items, is_annex_region=False):
     Textual structural numbering (struct:<word>) is sorted by semantic level then assigned
     compressed levels (章>节>条, not by first-appearance order); numeric numbering
     (num:<dots>:<sep>) is assigned by "start offset + dot count", aligning the start offset
-    to the minimum dot count; enumeration numbering (enum:<kind>) is downgraded to body when
-    structural/numeric numbering exists, and only falls back to first-appearance ordering when
-    there is no structural/numeric numbering.
+    to the minimum dot count; enumeration numbering (enum:<kind>) is a heading family only
+    when it opens the outline, i.e. its first item precedes the first structural/numeric item
+    (一、 chapters with 1.1 sections beneath). When it follows structural/numeric numbering
+    (第X条 articles with （一） items beneath), those markers are list items, not headings, and
+    get no level. A document with no structural/numeric numbering assigns every family by
+    first-appearance order.
     """
     seen = set()
     ordered = []
@@ -1541,6 +1544,26 @@ def _infer_heading_levels(numbered_items, is_annex_region=False):
             for sig in roman_sigs:
                 level_map[sig] = next_level
             next_level += 1
+
+        # Enumeration numbering (一、/（一）/1)/a.) is a heading family only when it opens the
+        # outline. It used to be dropped whenever structural/numeric numbering existed, which
+        # erased a whole heading level and left the sections numbered beneath it as the top
+        # level. The markers are also the usual list-item prefix, though, so a family that
+        # follows the structural/numeric outline (第X条 articles with （一） items beneath) is
+        # list content and must stay without a level.
+        enum_sigs = [s for s in ordered
+                     if s.startswith('enum:')
+                     and s not in letter_head_sigs and s not in letter_num_sigs
+                     and s not in roman_sigs]
+        enum_first = min((ordered.index(s) for s in enum_sigs), default=None)
+        outline_first = min((ordered.index(s) for s in ordered
+                             if s.startswith('struct:') or s.startswith('num:')),
+                            default=None)
+        if enum_first is not None and (outline_first is None or enum_first < outline_first):
+            for sig in enum_sigs:
+                level_map[sig] = next_level
+                next_level += 1
+
         base = next_level
 
         # Align numeric numbering to base by the minimum dot count, avoiding overall shift when num:0 is absent (e.g. starting directly from 1.1)
@@ -1619,12 +1642,19 @@ def _render_heading(text: str, level: int) -> str:
     return f"{'#' * (level + 1)} {_tidy_heading_text(text)}"
 
 
+_LIST_ITEM_RE = re.compile(r'^[ \t]*(?:[-*+]|\d+[.)])[ \t]+')
+
+
 def _render_content_blocks(blocks) -> str:
     """Render an ordered block stream, keeping opaque content in source order.
 
-    An opaque rendered block (a detected table, for example) is a self-contained Markdown
-    fragment, so it is fenced by blank lines. Without that boundary two tables stacked
-    page-adjacently merge into one table whose second header row reads as a data row.
+    Every block is a block-level element, so it is separated from its neighbour by a blank line:
+    a single newline is a soft line break inside one paragraph, which merges two paragraphs into
+    one block. An opaque rendered block (a detected table, for example) is a self-contained
+    Markdown fragment, so it is fenced by blank lines too. Without that boundary two tables
+    stacked page-adjacently merge into one table whose second header row reads as a data row.
+    Consecutive list items are the exception: a blank line between them would turn a tight
+    Markdown list into a loose one.
     """
     parts = []
     for block in blocks:
@@ -1635,17 +1665,17 @@ def _render_content_blocks(blocks) -> str:
             parts.append((block.markdown, block.kind == "rendered"))
 
     lines = []
+    prev_is_list_item = False
     for text, opaque in parts:
-        if not opaque:
-            lines.extend(text.split("\n"))
+        if opaque:
+            text = text.strip("\n")
+        if not text.strip():
             continue
-        text = text.strip("\n")
-        if not text:
-            continue
-        if lines and lines[-1] != "":
+        is_list_item = not opaque and _LIST_ITEM_RE.match(text) is not None
+        if lines and lines[-1] != "" and not (is_list_item and prev_is_list_item):
             lines.append("")
         lines.extend(text.split("\n"))
-        lines.append("")
+        prev_is_list_item = is_list_item
     while lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines)

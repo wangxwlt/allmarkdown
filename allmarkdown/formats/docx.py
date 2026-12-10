@@ -445,6 +445,86 @@ def _visual_heading_level(meta, body_size, text, top_level, stats) -> int | None
     return top_level if top_level is not None else 1
 
 
+_TITLE_SCAN_LIMIT = 20
+
+
+def _docx_visual_title(blocks, file_path, stats):
+    """Find the main title among the leading paragraphs when the document never applies the Title style.
+
+    Word files produced by generators, WPS or PDF-to-docx converters routinely set the title as a
+    plain paragraph enlarged by hand instead of using the built-in Title style. Recognizing only
+    the style made those documents fall back to the file name, so the real title was lost.
+
+    The evidence differs from the PDF adapter on purpose: there bold is a property of the font
+    family and therefore a structural signal, while in a Word file bold is an ordinary emphasis
+    the body text uses freely. Gating on bold here would reject a title that was only enlarged,
+    which is exactly the case this fallback exists for. The font-size rank above the body is the
+    structural signal, and bold is kept as a second rank so that when two same-size candidate runs
+    are separated by other content (a cover label, a date line), the emphasized one wins.
+
+    Returns (title, blocks): the joined text of the winning run and the paragraphs it covers (they
+    must not be emitted again as body content), or (None, []) when no title can be told apart.
+    """
+    runs = []
+    run = None
+    seen = 0
+    for item in blocks:
+        if seen >= _TITLE_SCAN_LIMIT:
+            break
+        if item.kind != "paragraph" or item.metadata.get("is_toc"):
+            continue
+        block = item.source
+        text = block.text.strip()
+        if not text:
+            continue
+        seen += 1
+        clean = re.sub(r"\*{1,2}", "", text).strip()
+        if clean == file_path.stem:
+            continue
+        meta = _para_visual_meta(block)
+        size = meta.get("size")
+        # A structural label ("第一章 总则", "Article 5") is a chapter heading, never the title.
+        sig = _numbering_signature(clean)
+        if (sig and sig.startswith('struct:')) or not size or not stats.is_larger(size):
+            run = None
+            if runs and stats.is_long(clean):
+                break
+            continue
+        rank = (stats.size_rank(size) or 0, bool(meta.get("bold")))
+        # A title is set at its largest size; a smaller or unemphasized line under it is the
+        # author line or a section label, not more title.
+        if run is not None and rank < run['rank']:
+            run = None
+        if run is None:
+            run = {'parts': [], 'blocks': [], 'rank': rank, 'first': seen}
+            runs.append(run)
+        run['parts'].append(clean)
+        run['blocks'].append(block)
+        run['rank'] = max(run['rank'], rank)
+    if not runs:
+        return None, []
+    # Highest rank first, then the run carrying the most text, then the earliest.
+    best = max(runs, key=lambda r: (r['rank'], sum(len(p) for p in r['parts']), -r['first']))
+    return " ".join(best['parts']).strip(), best['blocks']
+
+
+def _in_level_sequence(block, file_path) -> bool:
+    """Whether the paragraph occupies a slot in the levels sequence built for signature inference.
+
+    Mirrors the collection condition of the first pass: the levels list indexes only paragraphs
+    that carry no auto-numbering, no Heading style, some text, and are not the file name itself.
+    """
+    text = block.text.strip()
+    if not text:
+        return False
+    num_id, _ = _get_num_info(block)
+    if num_id is not None:
+        return False
+    if _heading_level(block.style) is not None:
+        return False
+    return re.sub(r"\*{1,2}", "", text).strip() != file_path.stem
+
+
 @register(".docx")
 def convert(file_path: Path, **options) -> str:
     """Parse a docx via python-docx, preserving heading levels, auto-numbering and tables, output in document order.
@@ -562,7 +642,9 @@ def convert(file_path: Path, **options) -> str:
 
     # Second pass: output in order
     counters = {}
-    # Document title: the first non-empty Title-styled paragraph, otherwise fall back to the file name
+    # Document title: the first non-empty Title-styled paragraph; when the document never applies
+    # the Title style, the leading paragraph enlarged above the body text (see _docx_visual_title);
+    # otherwise fall back to the file name
     doc_title_block = None
     for item in blocks:
         if item.kind != "paragraph" or item.metadata.get("is_toc"):
@@ -572,16 +654,26 @@ def convert(file_path: Path, **options) -> str:
         if _sname.lower() == "title" and _block.text.strip():
             doc_title_block = _block
             break
+    doc_title_text = doc_title_block.text if doc_title_block else None
+    doc_title_blocks = {doc_title_block} if doc_title_block else set()
+    if doc_title_block is None:
+        doc_title_text, doc_title_blocks = _docx_visual_title(
+            blocks, file_path, _DocStats.from_paras(paras),
+        )
     out = [ContentBlock(
         kind="markdown",
-        markdown=_build_doc_title(doc_title_block.text if doc_title_block else None, file_path),
+        markdown=_build_doc_title(doc_title_text, file_path),
     )]
     idx = 0
     for item in blocks:
         if item.metadata.get("is_toc"):
             continue
         block = item.source
-        if block is doc_title_block:
+        if block in doc_title_blocks:
+            # The title paragraph still holds a slot in the levels sequence whenever it was
+            # eligible for signature inference; advance the cursor so the rest stays aligned.
+            if _in_level_sequence(block, file_path):
+                idx += 1
             continue
         if item.kind == "table":
             md = _table_to_md([_row_texts(row, fill_h, fill_v) for row in block.rows])
@@ -646,8 +738,10 @@ def convert(file_path: Path, **options) -> str:
         if level is not None:
             out.append(ContentBlock(kind="heading", text=full, level=level))
         else:
-            # Only manual-numbered paragraphs (empty numPr) participate in the levels index mapping, matching the first-pass collection condition
-            if num_id is None:
+            # Only paragraphs that actually occupied a slot in the first-pass collection may read levels[idx];
+            # judging by raw para.text (not the formatted full) keeps the cursor aligned, since a paragraph whose
+            # text is empty but whose runs still format to markers (e.g. "** **") was skipped by the first pass
+            if num_id is None and _in_level_sequence(block, file_path):
                 lvl = levels[idx]
                 idx += 1
             else:

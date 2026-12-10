@@ -203,6 +203,12 @@ def _detect_gutters(words, page_width, bin_width=3.0):
             i = j
         else:
             i += 1
+    # A column layout has one gutter per column break, so at most two for the three-column
+    # case this reader orders. Table grids also leave through-white column gaps, but a table
+    # is a single block: ordering it column-first separates the cells of every row, so a page
+    # with more gaps than a column layout can have is read as one column (pure y order).
+    if len(gutters) > 2:
+        return []
     return gutters
 
 
@@ -250,17 +256,23 @@ def _rebuild_lines(page, spans, y_threshold=8.0,
     # Sort by (y0, x0) so words on the same line are adjacent
     words.sort(key=lambda w: (round(w[1], 1), w[0]))
 
-    # Cluster into lines by y0
+    # Cluster into lines by y0. The group is anchored on its first word instead of the
+    # previous word: neighbouring y values are chained (a word 5pt below the last one joins,
+    # then one 5pt below that, ...), which in a two-column page accumulates into one group
+    # spanning several lines of both columns and interleaves their words.
     ygroups = []
-    cur, last_y = [], None
+    cur, anchor = [], None
     for w in words:
         y = w[1]
-        if last_y is None or abs(y - last_y) <= y_threshold:
+        if anchor is None:
+            cur = [w]
+            anchor = y
+        elif y - anchor <= y_threshold:
             cur.append(w)
         else:
             ygroups.append(cur)
             cur = [w]
-        last_y = y
+            anchor = y
     if cur:
         ygroups.append(cur)
 
@@ -1005,6 +1017,24 @@ def _is_unfinished_line(text: str) -> bool:
 _LEAD_EMPHASIS_RE = re.compile(r"^(\*\*\*|\*\*|\*)(?=\S)(.+?)(\*\*\*|\*\*|\*)")
 
 
+_PARA_TERMINALS = ('.', ':', ';', '?', '!', '。', '：', '；', '？', '！')
+_PARA_CLOSERS = '"\')]】”）』'
+
+
+def _continues_paragraph(prev_text: str, text: str) -> bool:
+    """Whether a line starting with ``text`` continues the sentence the previous line broke off.
+
+    A PDF block is a layout unit, not a paragraph: a wrapped sentence is routinely cut into two
+    blocks (a cover date line, the right column, the next page), which would read as two
+    paragraphs. A line that starts in lower case after a line that stops without sentence
+    punctuation is the visible sign of such a cut; a new paragraph opens with a capital.
+    """
+    if not text[:1].islower():
+        return False
+    prev = prev_text.rstrip().rstrip(_PARA_CLOSERS)
+    return bool(prev) and not prev.endswith(_PARA_TERMINALS)
+
+
 def _split_leading_emphasis(text: str, md_text: str):
     """Split a line that opens with an emphasized run from the body text that follows it.
 
@@ -1114,6 +1144,156 @@ def _merge_bold_block_lines(lines):
     return merged
 
 
+_WORD_RE = re.compile(r"[A-Za-z\u00c0-\u024f\ufb00-\ufb06][A-Za-z\u00c0-\u024f\ufb00-\ufb06'-]*")
+_LIGATURE_TRANS = str.maketrans({'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl',
+                                 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st'})
+
+# Cues for a hyphen that a line break happened to land on. A break splits one word far more
+# often than it lands on a hyphen the author typed, so a hyphen is kept only when both halves
+# read as a compound: the continuation is a whole word of the document and the stem is a prefix
+# or a whole word that is not a function word. That keeps "high-level", "re-issued" and
+# "task-specific" while still joining "re-" + "sult" and "in-" + "directly".
+_HYPHEN_PREFIXES = frozenset(
+    'anti bi co cross dis hyper inter macro micro mis multi non over post pre pseudo quasi '
+    're self semi sub tri ultra un under well'.split())
+_HYPHEN_FUNCTION_WORDS = frozenset(
+    'a an and are as at be been being but by do does did for from had has have he her his i if '
+    'in is it its no not of on or she so than that the their them then there these they this '
+    'those to was we were what when which who will with you your'.split())
+
+
+def _hyphen_tail(text):
+    """Return (prefix, stem) when the text ends on a hyphenated word ("…x rep-").
+
+    None when the text does not end on a hyphen, or when the hyphen follows a space: a lone
+    "-" is a dash or an empty form field, not a broken word. The stem is scanned by
+    ``str.isalnum`` rather than a character range so that typographic ligatures ("eﬃ") and
+    digit stems ("P.L. 119-") are covered too.
+    """
+    stripped = text.rstrip()
+    if not stripped.endswith('-'):
+        return None
+    i = len(stripped) - 1
+    while i > 0 and stripped[i - 1].isalnum():
+        i -= 1
+    if i == len(stripped) - 1:
+        return None
+    return stripped[:i], stripped[i:-1]
+
+
+def _word_head(text):
+    """Return the leading alphanumeric run of the text, or None when it starts on punctuation."""
+    i = 0
+    while i < len(text) and text[i].isalnum():
+        i += 1
+    return text[:i] or None
+
+
+def _norm_word(text):
+    """Lower-case the text and fold typographic ligatures ("ﬁne" -> "fine") for lookup.
+
+    A ligature inside a word ("speciﬁc", "ﬁne-tuning") otherwise splits the token in two and
+    hides the word from the inventory, which is what a compound decision is read from.
+    """
+    return text.translate(_LIGATURE_TRANS).lower()
+
+
+def _rejoin_hyphenated_lines(lines):
+    """Rejoin a word that a line break split with a hyphen ("rep-" + "resentation").
+
+    A PDF hyphenates a word that does not fit at the column edge, leaving the two halves as
+    separate tokens: the sentence no longer reads verbatim and the reading-order chain stops
+    at the hyphen. Whether the hyphen is a soft break or a real one ("token-free",
+    "German-English", "1e-4") is decided by the document's own word inventory: the joined
+    spelling wins when it occurs elsewhere, the hyphenated one when only that occurs. With
+    neither spelling in the document, the halves decide: a capitalised, numeric, hyphenated
+    or mid-compound continuation, or a whole word after a prefix or a full word, is a
+    compound (kept); a lower-case tail after a function word or a short fragment is a soft
+    break (dropped).
+
+    The previous line is the one immediately before in reading order, so a word hyphenated
+    at the bottom of one column and continued at the top of the next is still rejoined; only
+    a figure label, which is placed by drawing region instead of text flow, is left alone.
+    """
+    words = set()
+    prev_text = None
+    for line in lines:
+        if line.kind != "text":
+            prev_text = None
+            continue
+        # The head of a line that continues a hyphenated word is that word's tail ("summa-" +
+        # "tion"), and the trailing "-" token is its stem: neither is a word of its own, and
+        # counting them is what makes such a break look like an author's compound.
+        continued = prev_text is not None and _hyphen_tail(prev_text) is not None
+        for index, token in enumerate(_WORD_RE.findall(line.text)):
+            if token.endswith('-') or (index == 0 and continued):
+                continue
+            word = _norm_word(token)
+            words.add(word)
+            # A component of a hyphenated compound ("ﬁne" of "ﬁne-tuning") is a whole word too.
+            words.update(part for part in word.split('-') if part)
+        prev_text = line.text
+
+    merged = []
+    for line in lines:
+        prev = merged[-1] if merged else None
+        prev_meta = prev.metadata if prev is not None and isinstance(prev.metadata, dict) else {}
+        meta = line.metadata if isinstance(line.metadata, dict) else {}
+        if (prev is not None and prev.kind == "text" and line.kind == "text"
+                and not prev_meta.get('figure') and not meta.get('figure')):
+            split = _hyphen_tail(prev.text)
+            part = _word_head(line.text)
+            if split and part:
+                stem = split[1]
+                joined = _norm_word(stem + part)
+                hyphenated = _norm_word(stem + '-' + part)
+                if part[0].isdigit():
+                    keep = True
+                elif joined in words:
+                    keep = False
+                elif hyphenated in words:
+                    keep = True
+                else:
+                    # Neither spelling occurs elsewhere in the document. A hyphen is kept when the
+                    # continuation reads as a compound: capitalised or numeric ("Deeply-Supervised",
+                    # "34-layer"), itself hyphenated ("English-" + "to-German"), reached mid-compound
+                    # ("end-" + "to-end"), or a whole word of the document that follows a prefix or
+                    # a whole word ("high-level", "re-issued", "task-specific"). After a function
+                    # word or a fragment that is no word of its own it is the tail of one word
+                    # instead ("re-" + "sult", "in-" + "directly", "al-" + "ready", "summa-" +
+                    # "tion").
+                    rest = line.text[len(part):]
+                    stem_word = _norm_word(stem)
+                    part_word = _norm_word(part)
+                    stem_known = (stem_word in words
+                                  or (stem_word in _HYPHEN_PREFIXES
+                                      and stem_word not in _HYPHEN_FUNCTION_WORDS))
+                    keep = (part[0].isupper() or part[0].isdigit() or stem[0].isdigit()
+                            or (rest[:1] == '-' and rest[1:2].isalnum())
+                            or split[0].rstrip().endswith('-')
+                            or (stem_known and part_word in words))
+                core = split[0] + (stem if keep else '')
+                prev.text = core + line.text.strip()
+                md = prev.markdown.rstrip()
+                marks = md[len(md.rstrip('*')):]
+                core_md = md.rstrip('*')
+                if core_md.endswith('-'):
+                    core_md = core_md if keep else core_md[:-1]
+                    prev.markdown = core_md + line.markdown.strip() + marks
+                else:
+                    prev.markdown = md + line.markdown.strip()
+                # The rejoin spans both source lines, so its vertical/horizontal extent must
+                # cover the first line's top and the last line's bottom for the gap measured
+                # before the following line to stay correct.
+                for key, pick in (('y1', max), ('x1', max)):
+                    a, b = prev_meta.get(key), meta.get(key)
+                    if a is not None and b is not None:
+                        prev_meta[key] = pick(a, b)
+                continue
+        merged.append(line)
+    return merged
+
+
 def _layout_context(lines):
     """Measure the document-level baselines the heading evidence table compares against.
 
@@ -1165,13 +1345,13 @@ def _layout_context(lines):
     }
 
 
-def _pdf_headings(lines, paras, levels, file_path, ctx=None):
+def _pdf_headings(lines, paras, levels, file_path, para_start, ctx=None):
     """Recognize the document main title, exclude author lines, and promote unnumbered visual headings.
 
     Paper-style PDF headings often have nothing to do with "numbering signatures" and need visual-feature
     supplements:
-      1. consecutive "bold + font size in a higher rank than the body" paragraph-start lines at
-         the document head -> main title (H1);
+      1. consecutive paragraph-start lines set in a font size rank above the body at the
+         document head -> main title (H1);
       2. bold short lines with an @-email line nearby -> author line, not a heading;
       3. bold, font size matching top-level numbered chapters, non-sentence-form paragraph-start lines -> unnumbered chapter headings.
 
@@ -1179,6 +1359,9 @@ def _pdf_headings(lines, paras, levels, file_path, ctx=None):
       title       the main-title text recognized in the document, or None if absent (fall back to file name);
       new_levels  one-to-one with paras; the main-title paragraph is marked _SKIP, unnumbered chapters are
                   marked with the corresponding level, the rest keep their original levels.
+
+    para_start maps a paragraph-start line index to its paragraph index, as assembled by the caller; it is
+    the only mapping consistent with paras, since paragraph starts that continue a sentence are folded.
     """
     # Body text baseline for title detection is measured on the body region only: annexes are
     # separate regions with their own typography (EU acts set annexes smaller than the main text),
@@ -1197,21 +1380,13 @@ def _pdf_headings(lines, paras, levels, file_path, ctx=None):
             top_level = lv
 
     # 2. Main title: the first consecutive group of "bold + font size clearly larger than body" paragraph-start lines at the document head.
-    #    First build a paragraph-start-line (lines index) -> paras index mapping, to skip the corresponding paragraph later.
-    line_para = {}
-    para_idx = 0
-    for li, line in enumerate(lines):
-        if line.kind != "text":
-            continue
-        clean = re.sub(r"\*{1,2}", "", line.text).strip()
-        if clean == file_path.stem:
-            continue
-        if line.is_paragraph_start:
-            line_para[li] = para_idx
-            para_idx += 1
+    #    The line -> paragraph mapping is the caller's assembly: a paragraph-start line that continues
+    #    the previous sentence was folded into it, so recounting paragraph starts here would shift every
+    #    following index and mark the wrong paragraph as the title.
+    line_para = para_start
 
     # Cover pages may open with a banner that is not the title ("Withdrawn NIST Technical Series
-    # Publication"), so every consecutive bold large-font group among the leading paragraph starts
+    # Publication"), so every consecutive large-font group among the leading paragraph starts
     # is a title candidate. "Large" is a typographic rank, not a ratio, so a 13.5pt title over 12pt
     # body qualifies in a document that only ever uses two sizes.
     #
@@ -1220,13 +1395,17 @@ def _pdf_headings(lines, paras, levels, file_path, ctx=None):
     # stop the scan, because cover pages routinely open with a notice or an attribution.
     #
     # A run only continues while the next line is not set smaller than the run so far. A title is
-    # set at its largest size; a smaller bold line under it is the author line or a section label,
-    # not more title. That keeps "Attention Is All You Need" from absorbing the author list, while
-    # a series label set *below* the title ("NIST Special Publication 800-63-3" over "Digital
-    # Identity Guidelines") still belongs to the same title block.
+    # set at its largest size; a smaller emphasized line under it is the author line or a section
+    # label, not more title. That keeps "Attention Is All You Need" from absorbing the author
+    # list, while a series label set *below* the title ("NIST Special Publication 800-63-3" over
+    # "Digital Identity Guidelines") still belongs to the same title block.
     title_runs = []
     run = None
     seen = 0
+    # Bold is the document's emphasis channel whenever it uses one at all; only a document set
+    # entirely without a bold face grades its headings by size alone, and only then may a rank
+    # above the body stand in for the missing bold.
+    uses_bold = any(isinstance(m, dict) and m.get('bold') for _t, _s, m in paras[:body_end])
     for li in sorted(line_para):
         seen += 1
         if seen > 20:
@@ -1235,7 +1414,14 @@ def _pdf_headings(lines, paras, levels, file_path, ctx=None):
         s = meta.get('size') if isinstance(meta, dict) else None
         clean = re.sub(r"\*{1,2}", "", text).strip()
         bold = isinstance(meta, dict) and bool(meta.get('bold'))
-        if not (bold and s and stats.is_larger(s)):
+        # A structural label ("第一章 概述", "Article 5") is a chapter/article heading, never the
+        # document title, so it cannot open a title block.
+        sig = _numbering_signature(clean)
+        # A title is the most emphasized text at the head of the document. Bold is the usual form
+        # of that emphasis, but a document that grades its headings by size alone (no bold face
+        # anywhere) still has a title: a rank above the body is itself the emphasis. Requiring
+        # bold unconditionally rejected exactly those titles and fell back to the file name.
+        if (sig and sig.startswith('struct:')) or not (s and stats.is_larger(s) and (bold or not uses_bold)):
             run = None
             if title_runs and stats.is_long(clean):
                 break
@@ -1439,6 +1625,8 @@ def convert(file_path: Path, **options) -> str:
 
     # Merge a heading that wraps across lines into one logical line before paragraph building
     lines = _merge_bold_block_lines(lines)
+    # Rejoin words the line break hyphenated, so the paragraph text reads as it was typeset
+    lines = _rejoin_hyphenated_lines(lines)
     ctx = _layout_context(lines)
 
     # Two-pass scan to recognize numbered headings: first merge "paragraph-start line + following
@@ -1455,11 +1643,26 @@ def convert(file_path: Path, **options) -> str:
             continue
         clean = re.sub(r"\*{1,2}", "", line.text).strip()
         if not clean:
-            cur = None
+            # A line that renders to nothing (a stray emphasis marker over a bullet glyph) carries
+            # no text, so it neither starts nor ends a paragraph: keep the current one open.
             continue
         if clean == file_path.stem:
             continue
         if line.is_paragraph_start:
+            prev = lines[cur['lines'][-1]] if cur is not None else None
+            prev_meta = prev.metadata if prev is not None else None
+            prev_text = re.sub(r"\*{1,2}", "", prev.text).strip() if prev is not None else ""
+            # A block boundary inside a sentence is a layout artifact, not a paragraph break:
+            # keep it in the current paragraph unless the line is emphasized (that is a heading
+            # or label opening a block of its own) or is set in another font size.
+            if (prev is not None
+                    and not (isinstance(prev_meta, dict) and prev_meta.get('bold'))
+                    and (not isinstance(prev_meta, dict) or not isinstance(line.metadata, dict)
+                         or prev_meta.get('size') == line.metadata.get('size'))
+                    and _continues_paragraph(prev_text, clean)):
+                cur['text'] = cur['text'] + " " + clean
+                cur['lines'].append(li)
+                continue
             cur = {'lines': [li], 'text': clean, 'sig': None, 'meta': line.metadata}
             paras.append(cur)
         elif cur is not None:
@@ -1504,7 +1707,6 @@ def convert(file_path: Path, **options) -> str:
             para['meta']['single_line'] = len(para['lines']) == 1
     para_tuples = [(para['text'], para['sig'], para['meta']) for para in paras]
     levels = _build_heading_levels(para_tuples)
-    title, levels = _pdf_headings(lines, para_tuples, levels, file_path, ctx)
 
     # A leading-emphasis split yields a head paragraph and a body paragraph that share the same
     # first line. Keep the head (lowest index) as the paragraph-start owner, otherwise the heading
@@ -1512,28 +1714,58 @@ def convert(file_path: Path, **options) -> str:
     para_start = {}
     for pi, para in enumerate(paras):
         para_start.setdefault(para['lines'][0], pi)
+    title, levels = _pdf_headings(lines, para_tuples, levels, file_path, para_start, ctx)
+
+    # Continuation lines resolve to the paragraph they belong to; a body paragraph split off the
+    # head paragraph shares its first line, so only its tail lines are mapped here.
+    line_owner = {li: pi for pi, para in enumerate(paras) for li in para['lines'][1:]}
     heading_tail = {li for pi, para in enumerate(paras) if levels[pi] is not None
                     for li in para['lines'][1:]}
 
     out = [ContentBlock(kind="markdown", markdown=_build_doc_title(title, file_path))]
+    # A PDF paragraph is a block: its wrapped lines belong to the same block and are joined by a
+    # soft line break, while the boundary between paragraphs is a block boundary. Emitting one
+    # block per line instead would make every wrapped line its own paragraph. A line that visibly
+    # continues the previous sentence (lower case after a line that stops without punctuation) is
+    # part of that block too, whichever paragraph the split step filed it under.
+    pending = None  # [paragraph index, markdown of the lines gathered so far, plain text of the last line]
+
+    def _flush():
+        nonlocal pending
+        if pending is not None:
+            out.append(ContentBlock(kind="markdown", markdown="\n".join(pending[1])))
+            pending = None
+
     for li, line in enumerate(lines):
         if line.kind != "text":
+            _flush()
             out.append(ContentBlock(kind="rendered", markdown=line.markdown,
                                     metadata=line.metadata))
             continue
         clean = re.sub(r"\*{1,2}", "", line.text).strip()
-        if clean == file_path.stem or li in heading_tail:
+        if not clean or clean == file_path.stem or li in heading_tail:
             continue
         pi = para_start.get(li)
         if pi is None:
+            pi = line_owner.get(li)
+        if pi is None:
+            _flush()
             out.append(ContentBlock(kind="markdown", markdown=line.markdown))
             continue
         level = levels[pi]
         if level == _SKIP:
+            _flush()
             continue
         if level is not None:
+            _flush()
             out.append(ContentBlock(kind="heading", text=paras[pi]['text'], level=level))
+            continue
+        if pending is not None and (pending[0] == pi or _continues_paragraph(pending[2], clean)):
+            pending[1].append(line.markdown)
+            pending[2] = clean
         else:
-            out.append(ContentBlock(kind="markdown", markdown=line.markdown))
+            _flush()
+            pending = [pi, [line.markdown], clean]
+    _flush()
 
     return _render_content_blocks(out)
