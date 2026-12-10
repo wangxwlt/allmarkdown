@@ -1,7 +1,7 @@
 {
   "_meta": {
     "note": "真值全部直接读原始文档/生成器得到，禁止以任何转换工具输出为依据。",
-    "headings_rule": "标题按独立标题块提取：自带目录的 PDF 以目录条目为准（包括未编号条目）；无目录 PDF/docx 按大字号或标题样式的独立行判定；txt 仅识别段首（前有空行或行首缩进两字）的编号行；xlsx/xls 的 sheet 名作为二级标题。文档主标题；没有主标题时使用文件名；以及顶层独立标题均为 level 1，向下嵌套逐级递增。附录内部的编号条款标题计入。仅 PDF 元数据 Title 不计。",
+    "headings_rule": "标题按独立标题块提取：自带目录的 PDF 以目录条目为准（包括未编号条目）；无目录 PDF/docx 按大字号或标题样式的独立行判定；txt 仅识别段首（前有空行或行首缩进两字）的编号行；xlsx/xls 的 sheet 名位于文档标题之下（有主标题时为 level 2，无主标题时为 level 1）。文档真实主标题为 level 1，其文本记入 main_title；没有主标题的文档 main_title 为 null，正文顶层标题直接从 level 1 开始，不以文件名充当主标题；向下嵌套逐级递增。附录内部的编号条款标题计入。仅 PDF 元数据 Title 不计。",
     "tables_rule": "仅记录源文档中识别为表格块的实例，不比较单元格内容或行列数。跨页续表（同一逻辑表延续到下一页）记为 1 个表格，page 取起始页。PDF 的 page 为从 1 开始的物理页码；XLS/XLSX 的 page 为从 1 开始的 sheet 序号；DOCX 的分页随排版环境变化，page 记为 null。",
     "word_count": "不列 GT（不同工具对'字'的统计口径不一，无唯一真值）。"
   },
@@ -52,6 +52,7 @@
   },
   "files": {
     "bench_docx": {
+      "main_title": null,
       "tables": [
         {
           "page": null
@@ -63,57 +64,47 @@
       "headings": [
         {
           "level": 1,
-          "text": "bench_docx.docx"
-        },
-        {
-          "level": 2,
           "text": "一级标题"
         },
         {
-          "level": 3,
+          "level": 2,
           "text": "二级标题"
         },
         {
-          "level": 4,
+          "level": 3,
           "text": "三级标题"
         }
       ]
     },
     "bench_pdf": {
+      "main_title": null,
       "tables": [],
-      "headings": [
-        {
-          "level": 1,
-          "text": "bench_pdf.pdf"
-        }
-      ]
+      "headings": []
     },
     "bench_txt": {
+      "main_title": null,
       "tables": [],
       "headings": [
         {
           "level": 1,
-          "text": "bench_txt.txt"
-        },
-        {
-          "level": 2,
           "text": "第一章 总则"
         },
         {
-          "level": 3,
+          "level": 2,
           "text": "第一条 目的"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第二章 分则"
         },
         {
-          "level": 3,
+          "level": 2,
           "text": "第二条 内容"
         }
       ]
     },
     "bench_xls": {
+      "main_title": null,
       "tables": [
         {
           "page": 1
@@ -122,15 +113,12 @@
       "headings": [
         {
           "level": 1,
-          "text": "bench_xls.xls"
-        },
-        {
-          "level": 2,
           "text": "数据"
         }
       ]
     },
     "bench_xlsx": {
+      "main_title": null,
       "tables": [
         {
           "page": 1
@@ -142,19 +130,16 @@
       "headings": [
         {
           "level": 1,
-          "text": "bench_xlsx.xlsx"
-        },
-        {
-          "level": 2,
           "text": "数据"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第二表"
         }
       ]
     },
     "EU_MDD_93_42_EEC_Medical_Device_Directive": {
+      "main_title": "COUNCIL DIRECTIVE 93/42/EEC",
       "tables": [],
       "headings": [
         {
@@ -652,6 +637,7 @@
       ]
     },
     "GDPR_2016_679": {
+      "main_title": "REGULATION (EU) 2016/679 OF THE EUROPEAN PARLIAMENT AND OF THE COUNCIL of 27 April 2016 on the protection of natural persons with regard to the processing of personal data and on the free movement of such data, and repealing Directive 95/46/EC (General Data Protection Regulation)",
       "tables": [],
       "headings": [
         {
@@ -1161,6 +1147,7 @@
       ]
     },
     "gov_nist_digital_identity": {
+      "main_title": "NIST SP 800-63-3, Digital Identity Guidelines",
       "tables": [
         {
           "page": 1
@@ -1390,6 +1377,7 @@
       ]
     },
     "messy": {
+      "main_title": null,
       "tables": [
         {
           "page": null
@@ -1401,69 +1389,60 @@
       "headings": [
         {
           "level": 1,
-          "text": "messy.docx"
-        },
-        {
-          "level": 2,
           "text": "第一章 总则"
         },
         {
-          "level": 3,
+          "level": 2,
           "text": "第一条 目的"
         }
       ]
     },
     "messy.pdf": {
+      "main_title": null,
       "tables": [],
       "headings": [
         {
           "level": 1,
-          "text": "messy.pdf"
-        },
-        {
-          "level": 2,
           "text": "第一章 概述"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第二章 背景"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第三章 方法"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第四章 实验"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第五章 结果"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第六章 结论"
         }
       ]
     },
     "messy.txt": {
+      "main_title": null,
       "tables": [],
       "headings": [
         {
           "level": 1,
-          "text": "messy.txt"
-        },
-        {
-          "level": 2,
           "text": "第一章 总则"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "第二章 分则"
         }
       ]
     },
     "messy.xlsx": {
+      "main_title": null,
       "tables": [
         {
           "page": 1
@@ -1472,15 +1451,12 @@
       "headings": [
         {
           "level": 1,
-          "text": "messy.xlsx"
-        },
-        {
-          "level": 2,
           "text": "数据"
         }
       ]
     },
     "paper_attention": {
+      "main_title": "Attention Is All You Need",
       "tables": [
         {
           "page": 6
@@ -1607,6 +1583,7 @@
       ]
     },
     "paper_bert": {
+      "main_title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
       "tables": [
         {
           "page": 6
@@ -1769,6 +1746,7 @@
       ]
     },
     "医疗器械经营监督管理办法": {
+      "main_title": "医疗器械经营监督管理办法",
       "tables": [],
       "headings": [
         {
@@ -2094,6 +2072,7 @@
       ]
     },
     "医疗器械经营质量管理规范": {
+      "main_title": "医疗器械经营质量管理规范",
       "tables": [],
       "headings": [
         {
@@ -2143,6 +2122,7 @@
       ]
     },
     "政府工作报告2026": {
+      "main_title": "政府工作报告——2026年3月5日在第十四届全国人民代表大会第四次会议上国务院总理 李强",
       "tables": [],
       "headings": [
         {
@@ -2220,6 +2200,7 @@
       ]
     },
     "resnet": {
+      "main_title": "Deep Residual Learning for Image Recognition",
       "tables": [
         {
           "page": 5
@@ -2340,6 +2321,7 @@
       ]
     },
     "gan": {
+      "main_title": "Generative Adversarial Nets",
       "tables": [
         {
           "page": 6
@@ -2404,6 +2386,7 @@
       ]
     },
     "rfc2616": {
+      "main_title": "Hypertext Transfer Protocol -- HTTP/1.1",
       "tables": [],
       "headings": [
         {
@@ -3417,6 +3400,7 @@
       ]
     },
     "rfc791": {
+      "main_title": "INTERNET PROTOCOL",
       "tables": [],
       "headings": [
         {
@@ -3498,6 +3482,7 @@
       ]
     },
     "rfc793": {
+      "main_title": "TRANSMISSION CONTROL PROTOCOL",
       "tables": [],
       "headings": [
         {
@@ -3627,6 +3612,7 @@
       ]
     },
     "autogen_paper": {
+      "main_title": "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation",
       "tables": [
         {
           "page": null
@@ -3652,6 +3638,7 @@
       ]
     },
     "sample_spreadsheet": {
+      "main_title": null,
       "tables": [
         {
           "page": 1
@@ -3663,19 +3650,16 @@
       "headings": [
         {
           "level": 1,
-          "text": "sample_spreadsheet.xlsx"
-        },
-        {
-          "level": 2,
           "text": "Sheet1"
         },
         {
-          "level": 2,
+          "level": 1,
           "text": "09060124-b5e7-4717-9d07-3c046eb"
         }
       ]
     },
     "sample1": {
+      "main_title": "Demonstration of DOCX support in calibre",
       "tables": [
         {
           "page": null
@@ -3768,6 +3752,7 @@
       ]
     },
     "中芯国际集成电路制造有限公司2026 年第三季度报告": {
+      "main_title": "中芯国际集成电路制造有限公司 2026 年第三季度报告",
       "tables": [
         {
           "page": 3

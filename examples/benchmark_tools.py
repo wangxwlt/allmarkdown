@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Cross-tool benchmark script for allmarkdown / markitdown / pandoc / anydoc.
+"""Cross-tool benchmark script for allmarkdown / markitdown / pandoc / anydoc / anymd.
 
 Generates synthetic samples under examples/samples/synthetic/, and together with real files under
-examples/samples/real/, runs all four tools to convert them, outputting the format-support matrix,
+examples/samples/real/, runs all five tools to convert them, outputting the format-support matrix,
 content-fidelity group counts, runtime, and heading/table recognition P/R/F.
 
 Usage:
@@ -10,7 +10,9 @@ Usage:
   .venv/bin/python examples/benchmark_tools.py
 """
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -26,9 +28,12 @@ GT_PATH = EXAMPLES / "benchmark_gt.json"
 _VENV_BIN = Path(sys.prefix) / "bin"
 MARKITDOWN_BIN = str(_VENV_BIN / "markitdown")
 PANDOC_BIN = str(_VENV_BIN / "pandoc")
+ANYMD_BIN = os.environ.get("ANYMD_BIN") or shutil.which("anymd")
 BENCH_PYTHON = sys.executable
 
 TOOLS = ["allmarkdown", "markitdown", "pandoc", "anydoc"]
+if ANYMD_BIN:
+    TOOLS.append("anymd")
 
 FORMATS = [
     ("bench_docx", "docx"),
@@ -48,6 +53,7 @@ SUPPORTED_EXTS = {
     "markitdown": {".docx", ".pdf", ".xlsx", ".txt", ".xls"},
     "pandoc": {".docx", ".xlsx", ".txt"},
     "anydoc": {".docx", ".pdf", ".xlsx", ".xls"},
+    "anymd": {".docx", ".pdf", ".xlsx", ".xls", ".txt"},
 }
 
 # Legacy binary .doc: no sample is generated for actual testing; support status is statically annotated from each tool's actual capability.
@@ -56,6 +62,7 @@ DOC_SUPPORT = {
     "markitdown": False,
     "pandoc": False,
     "anydoc": True,
+    "anymd": False,
 }
 
 def _pipe_ok(md):
@@ -66,6 +73,24 @@ def _pipe_ok(md):
 def _newline_ok(md):
     # Newline-cell: <br> or XHTML <br/> / <br /> all count as correctly preserved
     return any(s in md for s in ("<br>", "<br/>", "<br />"))
+
+
+_UNDERSCORE_EMPHASIS_RE = re.compile(
+    r"(?<![A-Za-z0-9\\])(_{1,3})([^_\n]+)(\1)(?![A-Za-z0-9])"
+)
+
+
+def _canonical_inline(md):
+    """Fold underscore emphasis to asterisks so an equivalent dialect is not scored as a miss.
+
+    *x* / _x_, **x** / __x__, and ***x*** / ___x___ carry the same CommonMark meaning; the
+    assertions only check that emphasis survived, not which delimiter a converter chose. A
+    backslash escape (\\_) and a word-internal underscore (snake_case) are left untouched, and
+    heading levels, table pipes and <br> line breaks are not rewritten at all.
+    """
+    return _UNDERSCORE_EMPHASIS_RE.sub(
+        lambda m: "*" * len(m.group(1)) + m.group(2) + "*" * len(m.group(3)), md
+    )
 
 
 CHECKS = {
@@ -292,11 +317,17 @@ def run_anydoc(path, stem=None, timeout=600):
         return False, "", str(e), time.perf_counter() - t0
 
 
+def run_anymd(path, stem=None, timeout=600):
+    ok, out, _, dt, err = _run([ANYMD_BIN, "--images", "none", str(path)], timeout)
+    return ok, out if ok else "", err, dt
+
+
 RUNNERS = {
     "allmarkdown": run_allmarkdown,
     "markitdown": run_markitdown,
     "pandoc": run_pandoc,
     "anydoc": run_anydoc,
+    "anymd": run_anymd,
 }
 
 
@@ -585,23 +616,151 @@ def _match_heading_instances(gt_headings, out_headings):
     return tp, fp, fn
 
 
-def _match_headings(gt_headings, out_headings, tool, file_name):
-    """Exclude the main title, then compare section headings and relative hierarchy."""
-    gt_sections = gt_headings[1:] if gt_headings else []
-    out_sections = out_headings
+def _match_headings(gt_headings, out_headings, file_name, gt_main_title):
+    """Score the main title as its own item, then compare body headings by relative level.
+
+    The GT already describes the document as it is: a real main title sits at level 1 (recorded in
+    ``gt_main_title``) while a document without one starts its body headings at level 1. On the
+    output side only a filename stand-in is dropped outright, since a tool that found no
+    in-document title must not be credited for echoing the filename. A heading that opens the
+    output outline above the rest occupies the title slot: it is scored against the GT main title
+    but kept out of the body comparison, so one wrong title cannot shift every body level by one.
+    Body levels are compared relatively, which keeps tools that legitimately emit no title
+    comparable to the ones that do. The title verdict is then folded into the same tp/fp/fn
+    tally as the body, so the report still shows a single heading P/R/F.
+    """
+    gt_title = gt_main_title or None
+    gt_body = gt_headings[1:] if gt_title else list(gt_headings)
+
+    out_title = None
+    title_attempt = False
+    out_body = list(out_headings)
     if out_headings:
-        output_title = out_headings[0][1]
-        gt_title = gt_headings[0][1] if gt_headings else ""
-        output_is_title = tool == "allmarkdown"
-        if gt_title:
-            output_is_title = (
-                output_is_title
-                or _heading_text_matches(gt_title, output_title)
-                or _is_filename_title(output_title, file_name)
-            )
-        if output_is_title:
-            out_sections = out_headings[1:]
-    return _match_heading_instances(gt_sections, out_sections)
+        first_level, first_text = out_headings[0]
+        is_stand_in = _is_filename_title(first_text, file_name)
+        matches_gt_title = bool(gt_title) and _heading_text_matches(gt_title, first_text)
+        opens_outline = (
+            gt_title is not None
+            and len(out_headings) > 1
+            and first_level < out_headings[1][0]
+        )
+        if is_stand_in or matches_gt_title or opens_outline:
+            out_body = out_headings[1:]
+            if matches_gt_title:
+                out_title = out_headings[0]
+            elif not is_stand_in:
+                title_attempt = True
+
+    tp, fp, fn = _match_heading_instances(gt_body, out_body)
+    if gt_title:
+        if out_title is not None:
+            tp += 1
+        else:
+            fn += 1
+            fp += int(title_attempt)
+    return tp, fp, fn
+
+
+def _match_heading_detection(gt_body, out_body):
+    """Order-preserving 1:1 text match that ignores heading levels entirely.
+
+    Detection ("did the tool emit this heading at all") and structure ("at what depth did it
+    nest it") are different capabilities, so they are measured separately. Because levels never
+    enter this match, one mis-levelled heading cannot shift every other heading out of alignment
+    the way a global level anchor would. Unmatched output headings are reported as false
+    positives, and the ones nested under an already-matched heading are counted as extra detail
+    so that a finer-grained outline is visible rather than silently punished.
+    """
+    m, n = len(gt_body), len(out_body)
+    lcs = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(m - 1, -1, -1):
+        row, next_row = lcs[i], lcs[i + 1]
+        gt_text = gt_body[i][1]
+        for j in range(n - 1, -1, -1):
+            if _heading_text_matches(gt_text, out_body[j][1]):
+                row[j] = next_row[j + 1] + 1
+            else:
+                row[j] = max(next_row[j], row[j + 1])
+
+    pairs = []
+    i = j = 0
+    while i < m and j < n:
+        if _heading_text_matches(gt_body[i][1], out_body[j][1]) and lcs[i][j] == lcs[i + 1][j + 1] + 1:
+            pairs.append((i, j))
+            i += 1
+            j += 1
+        elif lcs[i + 1][j] >= lcs[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+
+    matched_out = {j for _, j in pairs}
+    extra_detail = 0
+    last_matched_level = None
+    for j, (level, _) in enumerate(out_body):
+        if j in matched_out:
+            last_matched_level = level
+        elif last_matched_level is not None and level > last_matched_level:
+            extra_detail += 1
+    return len(pairs), n - len(pairs), m - len(pairs), pairs, extra_detail
+
+
+def _structure_agreement(gt_body, out_body, pairs):
+    """Compare the nesting direction of consecutive matched headings.
+
+    Only the sign of the level change is compared, so a document-wide level offset costs
+    nothing while a genuine promotion/demotion of a section is caught. Each comparison involves
+    two headings, which bounds the damage of a single mis-levelled heading instead of letting it
+    invalidate the whole outline.
+    """
+    ok = bad = 0
+    for (i1, j1), (i2, j2) in zip(pairs, pairs[1:]):
+        if j2 <= j1:
+            bad += 1
+            continue
+        gt_delta = (gt_body[i2][0] > gt_body[i1][0]) - (gt_body[i2][0] < gt_body[i1][0])
+        out_delta = (out_body[j2][0] > out_body[j1][0]) - (out_body[j2][0] < out_body[j1][0])
+        if gt_delta == out_delta:
+            ok += 1
+        else:
+            bad += 1
+    return ok, bad
+
+
+def _score_headings(gt_headings, out_headings, file_name, gt_main_title):
+    """Return legacy combined counts plus the decoupled detection and structure measures."""
+    gt_title = gt_main_title or None
+    gt_body = gt_headings[1:] if gt_title else list(gt_headings)
+
+    out_body = list(out_headings)
+    out_title = None
+    title_attempt = False
+    if out_headings:
+        first_text = out_headings[0][1]
+        is_stand_in = _is_filename_title(first_text, file_name)
+        matches_gt_title = bool(gt_title) and _heading_text_matches(gt_title, first_text)
+        if is_stand_in or matches_gt_title:
+            out_body = out_headings[1:]
+            if matches_gt_title:
+                out_title = out_headings[0]
+            elif not is_stand_in:
+                title_attempt = True
+
+    det_tp, det_fp, det_fn, pairs, extra_detail = _match_heading_detection(gt_body, out_body)
+    if gt_title:
+        if out_title is not None:
+            det_tp += 1
+        else:
+            det_fn += 1
+            det_fp += int(title_attempt)
+    struct_ok, struct_bad = _structure_agreement(gt_body, out_body, pairs)
+
+    return {
+        "legacy": _match_headings(gt_headings, out_headings, file_name, gt_main_title),
+        "detection": (det_tp, det_fp, det_fn),
+        "structure": (struct_ok, struct_bad),
+        "extra_detail": extra_detail,
+    }
 
 
 def _match_tables(gt_tables, out_tables, page_tolerance=1):
@@ -720,7 +879,7 @@ def main():
                     if g != group:
                         continue
                     total += 1
-                    if r["ok"] and fn(r["md"]):
+                    if r["ok"] and fn(_canonical_inline(r["md"])):
                         passed += 1
             line += f"  {tool}= {passed}/{total}"
         print(line)
@@ -736,7 +895,7 @@ def main():
                 converted += 1
             for _, _, fn in CHECKS.get(stem, []):
                 total += 1
-                if r["ok"] and fn(r["md"]):
+                if r["ok"] and fn(_canonical_inline(r["md"])):
                     passed += 1
         print(
             f"  {tool}= {passed}/{total} assertions passed "
@@ -807,13 +966,26 @@ def main():
     print("=" * 72)
     print("Format-support GT: all 6 formats (including the static .doc annotation) should be supported; content-fidelity GT: all 26 assertions should pass (see the per-capability-group N/M above).")
     print("Tables use order-preserving 1:1 alignment; known pages must be within ±1, unknown pages fall back to order and are flagged.")
-    print("Main titles are excluded; section headings match 1:1 when relative levels agree, numbering does not conflict, and the normalized output starts with the full GT heading.")
+    print("Main titles are scored like any other heading; a filename stand-in title printed by a tool is dropped unless the GT records a real main title with the same text.")
+    print("Section headings are scored twice: detection matches text 1:1 in document order and ignores levels, while structure compares the nesting direction of consecutive matched pairs only. The legacy combined measure requires the relative level to agree as well.")
     print("Unsupported formats are excluded from the denominator (capability boundary); a supported format that fails to convert counts every GT item in that file as a miss.")
 
-    print("A dimension with zero scored ground truth (headings after the main title, or table blocks) is reported as n/a and left out of the aggregation.")
+    print("A dimension with zero scored ground truth (headings, or table blocks) is reported as n/a and left out of the aggregation.")
 
     # P/R/F1 aggregation: headings (h) and table blocks (t) are accumulated separately as [tp, fp, fn]
-    agg = {tool: {"h": [0, 0, 0], "t": [0, 0, 0], "t_unverified": 0} for tool in TOOLS}
+    # h_det / h_struct hold the decoupled heading measures (detection ignores levels; structure is
+    # measured only on matched pairs), while h keeps the legacy combined counts for reference.
+    agg = {
+        tool: {
+            "h": [0, 0, 0],
+            "h_det": [0, 0, 0],
+            "h_struct": [0, 0],
+            "h_detail": 0,
+            "t": [0, 0, 0],
+            "t_unverified": 0,
+        }
+        for tool in TOOLS
+    }
     skipped = {"h": [], "t": []}
     # Per-tool coverage: how many supported files scored, and which failed after being claimed.
     coverage = {
@@ -830,7 +1002,7 @@ def main():
         gt_t = len(gt_tables)
         gt_headings = g["headings"]
         gt_is_list = isinstance(gt_headings, list)
-        gt_h = max(0, len(gt_headings) - 1) if gt_is_list else gt_headings
+        gt_h = len(gt_headings) if gt_is_list else gt_headings
         gt_pairs = [(h["level"], h["text"]) for h in gt_headings] if gt_is_list else None
         print(f"\n{f.name}  (GT tables={gt_t}, scored headings={gt_h})")
         if gt_t == 0:
@@ -849,6 +1021,7 @@ def main():
                         coverage[tool]["t_files"] += 1
                     if gt_h > 0:
                         agg[tool]["h"][2] += gt_h
+                        agg[tool]["h_det"][2] += gt_h
                         coverage[tool]["h_files"] += 1
                     print(f"  {tool}= ✗ (conversion failed, {gt_h} headings + {gt_t} tables counted as misses)")
                 else:
@@ -861,8 +1034,9 @@ def main():
                 if gt_h > 0:
                     coverage[tool]["h_files"] += 1
             n, h, nb, tb = _metrics(r["md"])
+            sheet_level = 2 if g.get("main_title") else 1
             sheet_names = (
-                [heading["text"] for heading in gt_headings if heading["level"] == 2]
+                [heading["text"] for heading in gt_headings if heading["level"] == sheet_level]
                 if f.suffix.lower() in {".xls", ".xlsx"} and gt_is_list
                 else []
             )
@@ -872,18 +1046,27 @@ def main():
             hit_t, extra_t, miss_t, unverified_t = _match_tables(gt_tables, out_tables)
             if gt_is_list:
                 out_hs = _extract_headings(r["md"])
-                hit_h, extra_h, miss_h = _match_headings(gt_pairs, out_hs, tool, f.name)
+                scores = _score_headings(gt_pairs, out_hs, f.name, g.get("main_title"))
+                hit_h, extra_h, miss_h = scores["legacy"]
             else:
                 hit_h = min(gt_h, h)
                 miss_h = max(0, gt_h - h)
                 extra_h = max(0, h - gt_h)
+                scores = {
+                    "detection": (hit_h, extra_h, miss_h),
+                    "structure": (0, 0),
+                    "extra_detail": 0,
+                }
             table_part = (
                 f"table blocks {nb} (tp {hit_t}/fp {extra_t}/fn {miss_t}; "
                 f"page-unverified {unverified_t})"
                 if gt_t > 0 else "tables n/a (no GT table)"
             )
+            det_tp, det_fp, det_fn = scores["detection"]
+            struct_ok, struct_bad = scores["structure"]
             heading_part = (
-                f"heading blocks {h}, title excluded (tp {hit_h}/fp {extra_h}/fn {miss_h})"
+                f"heading blocks {h} (detect tp {det_tp}/fp {det_fp}/fn {det_fn}; "
+                f"nesting {struct_ok}/{struct_ok + struct_bad}; extra-detail {scores['extra_detail']})"
                 if gt_h > 0 else f"headings n/a (no scored GT heading; {h} blocks emitted)"
             )
             print(f"  {tool}= {table_part} | {heading_part}")
@@ -896,10 +1079,16 @@ def main():
                 agg[tool]["h"][0] += hit_h
                 agg[tool]["h"][1] += extra_h
                 agg[tool]["h"][2] += miss_h
+                agg[tool]["h_det"][0] += det_tp
+                agg[tool]["h_det"][1] += det_fp
+                agg[tool]["h_det"][2] += det_fn
+                agg[tool]["h_struct"][0] += struct_ok
+                agg[tool]["h_struct"][1] += struct_bad
+                agg[tool]["h_detail"] += scores["extra_detail"]
 
     # Heading / table recognition P/R/F; table sequence matches with unknown pages are flagged.
     print("\n" + "=" * 72)
-    print("Heading / table recognition P/R/F (main titles excluded; unsupported formats excluded; failed conversions counted as misses; page-unverified table pairs shown)")
+    print("Heading / table recognition P/R/F (legacy combined measure, kept for reference: headings require the relative level to agree; main titles scored; filename stand-in titles dropped; unsupported formats excluded; failed conversions counted as misses; page-unverified table pairs shown)")
     print("=" * 72)
     total_h = len(uniq) - len(skipped["h"])
     total_t = len(uniq) - len(skipped["t"])
@@ -914,6 +1103,24 @@ def main():
             f"| table blocks P={p_t:.2f}/R={r_t:.2f}/F1={f_t:.2f} "
             f"(tp {tp_t}/fp {fp_t}/fn {fn_t}, scored {coverage[tool]['t_files']}/{total_t} files; "
             f"page-unverified pairs={agg[tool]['t_unverified']})"
+        )
+
+    # Decoupled heading measures: detection ignores levels entirely, so one mis-levelled heading
+    # cannot cascade; structure is judged only on the headings that were matched, by comparing the
+    # nesting direction of consecutive pairs, which makes it invariant to a document-wide offset.
+    print("\n" + "=" * 72)
+    print("Heading detection vs structure (decoupled; detection ignores levels; structure compares the nesting direction of consecutive matched pairs; extra-detail = unmatched output headings nested under a matched one)")
+    print("=" * 72)
+    for tool in TOOLS:
+        tp_d, fp_d, fn_d = agg[tool]["h_det"]
+        ok_s, bad_s = agg[tool]["h_struct"]
+        p_d, r_d, f_d = _prf(tp_d, fp_d, fn_d)
+        acc = ok_s / (ok_s + bad_s) if ok_s + bad_s else 0.0
+        print(
+            f"  {tool}: detection P={p_d:.2f}/R={r_d:.2f}/F1={f_d:.2f} "
+            f"(tp {tp_d}/fp {fp_d}/fn {fn_d}) | "
+            f"nesting agreement={acc:.2f} ({ok_s}/{ok_s + bad_s} pairs) | "
+            f"extra-detail headings={agg[tool]['h_detail']}"
         )
     print(f"\nScored files available: headings {total_h}/{len(uniq)}, tables {total_t}/{len(uniq)}")
     if skipped["h"]:
