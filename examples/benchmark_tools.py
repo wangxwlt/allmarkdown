@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Cross-tool benchmark script for allmarkdown / markitdown / pandoc / anydoc / anymd.
+"""Cross-tool benchmark script for allmarkdown / markitdown / pandoc / anydoc / anymd / docforge.
 
 Generates synthetic samples under examples/samples/synthetic/, and together with real files under
-examples/samples/real/, runs all five tools to convert them, outputting the format-support matrix,
+examples/samples/real/, runs all six tools to convert them, outputting the format-support matrix,
 content-fidelity group counts, runtime, and heading/table recognition P/R/F.
 
 Usage:
@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -29,11 +30,14 @@ _VENV_BIN = Path(sys.prefix) / "bin"
 MARKITDOWN_BIN = str(_VENV_BIN / "markitdown")
 PANDOC_BIN = str(_VENV_BIN / "pandoc")
 ANYMD_BIN = os.environ.get("ANYMD_BIN") or shutil.which("anymd")
+DOCFORGE_BIN = os.environ.get("DOCFORGE_BIN") or shutil.which("docforge")
 BENCH_PYTHON = sys.executable
 
 TOOLS = ["allmarkdown", "markitdown", "pandoc", "anydoc"]
 if ANYMD_BIN:
     TOOLS.append("anymd")
+if DOCFORGE_BIN:
+    TOOLS.append("docforge")
 
 FORMATS = [
     ("bench_docx", "docx"),
@@ -54,6 +58,7 @@ SUPPORTED_EXTS = {
     "pandoc": {".docx", ".xlsx", ".txt"},
     "anydoc": {".docx", ".pdf", ".xlsx", ".xls"},
     "anymd": {".docx", ".pdf", ".xlsx", ".xls", ".txt"},
+    "docforge": {".pdf"},
 }
 
 # Legacy binary .doc: no sample is generated for actual testing; support status is statically annotated from each tool's actual capability.
@@ -63,6 +68,7 @@ DOC_SUPPORT = {
     "pandoc": False,
     "anydoc": True,
     "anymd": False,
+    "docforge": False,
 }
 
 def _pipe_ok(md):
@@ -322,12 +328,26 @@ def run_anymd(path, stem=None, timeout=600):
     return ok, out if ok else "", err, dt
 
 
+def run_docforge(path, stem=None, timeout=600):
+    # `-o` takes a file path, not a directory (a directory raises IsADirectoryError).
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "out.md"
+        ok, _, _, dt, err = _run(
+            [DOCFORGE_BIN, "convert", str(path), "-o", str(out), "--format", "md"],
+            timeout,
+        )
+        if not ok:
+            return False, "", err, dt
+        return True, out.read_text("utf-8"), "", dt
+
+
 RUNNERS = {
     "allmarkdown": run_allmarkdown,
     "markitdown": run_markitdown,
     "pandoc": run_pandoc,
     "anydoc": run_anydoc,
     "anymd": run_anymd,
+    "docforge": run_docforge,
 }
 
 
@@ -988,8 +1008,11 @@ def main():
     }
     skipped = {"h": [], "t": []}
     # Per-tool coverage: how many supported files scored, and which failed after being claimed.
+    # "outside" records formats the tool converted without declaring support for them; their GT is
+    # excluded, because a non-zero-exit check cannot tell real format support from a fallback.
     coverage = {
-        tool: {"h_files": 0, "t_files": 0, "failed": [], "unsupported": []} for tool in TOOLS
+        tool: {"h_files": 0, "t_files": 0, "failed": [], "unsupported": [], "outside": []}
+        for tool in TOOLS
     }
 
     for f in samples + real_files:
@@ -1028,11 +1051,18 @@ def main():
                     coverage[tool]["unsupported"].append(stem)
                     print(f"  {tool}= ✗ (format not supported, excluded)")
                 continue
-            if ext in SUPPORTED_EXTS[tool]:
-                if gt_t > 0:
-                    coverage[tool]["t_files"] += 1
-                if gt_h > 0:
-                    coverage[tool]["h_files"] += 1
+            if ext not in SUPPORTED_EXTS[tool]:
+                # A zero exit code is not proof of format support: docforge opens docx/txt through
+                # PyMuPDF's reflowable-text fallback (all inline styling and table structure lost)
+                # and writes an empty file for xlsx. Scoring those would credit a fallback as a
+                # reader, so undeclared formats are excluded exactly as a failed conversion is.
+                coverage[tool]["outside"].append(stem)
+                print(f"  {tool}= ✓ (converted, but {ext} is outside its declared formats, excluded)")
+                continue
+            if gt_t > 0:
+                coverage[tool]["t_files"] += 1
+            if gt_h > 0:
+                coverage[tool]["h_files"] += 1
             n, h, nb, tb = _metrics(r["md"])
             sheet_level = 2 if g.get("main_title") else 1
             sheet_names = (
@@ -1130,6 +1160,11 @@ def main():
     for tool in TOOLS:
         if coverage[tool]["failed"]:
             print(f"  {tool} failed after claiming support: " + ", ".join(sorted(coverage[tool]["failed"])))
+        if coverage[tool]["outside"]:
+            print(
+                f"  {tool} converted undeclared formats (excluded from scoring): "
+                + ", ".join(sorted(coverage[tool]["outside"]))
+            )
     print("\nOutput saved to: " + str(run_dir))
 
 

@@ -24,4 +24,4 @@ examples/samples/real/*
 examples/benchmark_output/
 allmarkdown.code-workspace
 docs/RELEASE_SOP.md
-docs/agentdocbench.zh-CN.md
+docs/third_party_bench.zh-CN.md
