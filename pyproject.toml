@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allmarkdown"
-version = "0.0.2"
+dynamic = ["version"]
 description = "A CLI tool and Python library that converts docx, pdf, xlsx, xls, and txt files to Markdown, with heading-level inference from numbering and layout cues."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -47,6 +47,9 @@ Issues = "https://github.com/wangxwlt/allmarkdown/issues"
 
 [project.scripts]
 allmarkdown = "allmarkdown.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "allmarkdown.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["allmarkdown*"]

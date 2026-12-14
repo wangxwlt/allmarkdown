@@ -16,11 +16,11 @@
 
 | 指标 | allmarkdown | markitdown | pandoc | anydoc |
 | --- | --- | --- | --- | --- |
-| 标题识别 F1 | **0.969** | 0.064 | 0.139 | 0.054 |
-| 表格识别 F1 | **0.889** | 0.244 | 0.933 | 0.704 |
+| 标题识别 F1 | **0.97** | 0.064 | 0.139 | 0.054 |
+| 表格识别 F1 | **0.90** | 0.244 | 0.933 | 0.704 |
 | 内容保真度 | **26/26** | 14/26 | 15/19 | 17/23 |
 
-在本次评测的 26 项内容保真检查中，allmarkdown 全部通过（检查只覆盖 5 个合成样本中的预设项目，并不表示任意文档都能无损转换）；标题识别在本评测集上的精确率为 0.973、召回率为 0.965。
+在本次评测的 26 项内容保真检查中，allmarkdown 全部通过（检查只覆盖 5 个合成样本中的预设项目，并不表示任意文档都能无损转换）；标题识别在本评测集上的精确率为 0.97、召回率为 0.97。
 
 > 指标口径说明：内容保真度的分母因工具而异，pandoc（本评测中没有 pdf/xls 读取能力）与 anydoc（本评测中没有 txt 读取能力）仅在其可转换格式上的检查点计分。语义识别同理——格式不支持的样本不计入分母，但声明支持而转换失败的样本按漏检计；报告列出了各工具实际计分文件数。比如 pandoc 的表格 F1=0.933 只覆盖 14 个计分文件中的 7 个，因为它未处理 PDF。评测由 allmarkdown 开发者设计和运行，样本及规则与项目优化方向相关，结果应视为这组样本和当前口径下的参考，不是第三方结论，也不能外推到所有文档。
 
@@ -86,11 +86,11 @@ pip install -e ".[test]"
 镜像内置 `allmarkdown` 命令行。把要转换的目录挂载进容器，参数里使用挂载后的路径：
 
 ```bash
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/文件.pdf -o /data/out
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/docs -o /data/markdown
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.3 /data/文件.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.3 /data/docs -o /data/markdown
 ```
 
-镜像标签跟随发布版本（`0.0.2`、`v0.0.2`，另有 `sha-<commit>`）。若 `docker pull` 被拒绝，需在仓库的 Packages 设置里把该镜像可见性改为 Public。也可以本地构建：
+镜像标签跟随发布版本（`0.0.3`、`v0.0.3`，另有 `sha-<commit>`）。若 `docker pull` 被拒绝，需在仓库的 Packages 设置里把该镜像可见性改为 Public。也可以本地构建：
 
 ```bash
 docker build -t allmarkdown .

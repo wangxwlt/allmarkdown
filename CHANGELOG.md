@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.3] - 2026-12-14
+
+### Added
+
+- Borderless-table fallback detection for PDFs (`_detect_borderless_tables`).
+- `anydoc` and `docforge` tools to the benchmark comparison.
+
+### Changed
+
+- Disable the ONNX layout analyzer for PDF table extraction (`use_layout=False`) for a large speedup.
+- Decouple heading evaluation into detection (text/order) and structure (nesting direction) metrics.
+- Bump `pymupdf` requirement to `>=1.28.2,<3`.
+- Single source of truth for the version number: `pyproject.toml` now reads it dynamically from `allmarkdown.__version__`.
+
+### Fixed
+
+- Converter layout and heading-level inference.
+
 ## [0.0.2] - 2026-12-02
 
 ### Added

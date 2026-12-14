@@ -16,11 +16,11 @@ On the 26 samples in this report (9 synthetic + 17 real), compared with markitdo
 
 | Metric | allmarkdown | markitdown | pandoc | anydoc |
 | --- | --- | --- | --- | --- |
-| Heading F1 | **0.969** | 0.064 | 0.139 | 0.054 |
-| Table F1 | **0.889** | 0.244 | 0.933 | 0.704 |
+| Heading F1 | **0.97** | 0.064 | 0.139 | 0.054 |
+| Table F1 | **0.90** | 0.244 | 0.933 | 0.704 |
 | Content fidelity | **26/26** | 14/26 | 15/19 | 17/23 |
 
-In this evaluation's 26 content-fidelity checks, allmarkdown passes all of them (the checks only cover preset items in 5 synthetic samples and do not mean any document converts losslessly); on this evaluation set, heading precision is 0.973 and recall is 0.965.
+In this evaluation's 26 content-fidelity checks, allmarkdown passes all of them (the checks only cover preset items in 5 synthetic samples and do not mean any document converts losslessly); on this evaluation set, heading precision is 0.97 and recall is 0.97.
 
 > Note on denominators: content fidelity is scored only on formats a tool can convert in this evaluation (pandoc has no pdf/xls reader, anydoc has no txt reader). Semantic recognition follows the same rule — an unsupported format is excluded from the denominator, but a format declared supported that then fails to convert is counted as a miss; the report lists the actual number of scored files per tool. For example, pandoc's table F1=0.933 covers only 7 of 14 scored files because it does not process PDF. The evaluation was designed and run by the allmarkdown developers, and the samples and rules relate to the project's optimization direction, so the results should be read as a reference under this sample set and these rules — not a third-party conclusion, and not generalizable to all documents.
 
@@ -86,11 +86,11 @@ pip install -e ".[test]"
 The image ships the `allmarkdown` CLI. Mount the directory you want to convert and pass paths relative to the mount point:
 
 ```bash
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/file.pdf -o /data/out
-docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.2 /data/docs -o /data/markdown
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.3 /data/file.pdf -o /data/out
+docker run --rm -v "$PWD":/data ghcr.io/wangxwlt/allmarkdown:0.0.3 /data/docs -o /data/markdown
 ```
 
-Image tags follow releases (`0.0.2`, `v0.0.2`, plus `sha-<commit>`). If `docker pull` is denied, set the package visibility to public under the repository's Packages settings. To build locally instead:
+Image tags follow releases (`0.0.3`, `v0.0.3`, plus `sha-<commit>`). If `docker pull` is denied, set the package visibility to public under the repository's Packages settings. To build locally instead:
 
 ```bash
 docker build -t allmarkdown .
