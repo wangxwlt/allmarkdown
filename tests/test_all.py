@@ -16,7 +16,10 @@ import pytest
 
 from allmarkdown.common import _build_heading_levels, _numbering_signature, _table_to_md
 from allmarkdown.core import convert_to_md
-from allmarkdown.formats.pdf import _format_words
+from allmarkdown.formats.pdf import (
+    _expand_stacked_rows, _format_words, _is_numeric_cell, _numeric_column_anchors,
+    _region_is_figure,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -94,6 +97,78 @@ def test_format_words():
     words = [W(0, 0, 10, 10, "bold"), W(12, 0, 22, 10, "normal"), W(24, 0, 34, 10, "bold")]
     spans = [(0, 0, 10, 10, True, False), (24, 0, 34, 10, True, False)]
     assert _format_words(words, spans) == "**bold** normal **bold**"
+
+
+def test_expand_stacked_rows():
+    header = ["Bracket", "2024", "2025"]
+    # a rule band holding three stacked numeric records expands into three rows
+    stacked = ["$0 - 9,999\n$10,000 - 19,999\n$20,000 - 29,999",
+               "$0\n0\n780", "$240\n870\n1,020"]
+    assert _expand_stacked_rows([header, stacked]) == [
+        header,
+        ["$0 - 9,999", "$0", "$240"],
+        ["$10,000 - 19,999", "0", "870"],
+        ["$20,000 - 29,999", "780", "1,020"],
+    ]
+
+    # a column-label row whose first segment is not a number stays one row
+    labels = ["", "$0 -\n9,999", "$10,000 -\n19,999"]
+    assert _expand_stacked_rows([header, labels]) == [header, labels]
+
+    # wrapped prose in a single column is not a stack of records
+    prose = ["a long label that wraps\nacross two lines", "plain", "text"]
+    assert _expand_stacked_rows([header, prose]) == [header, prose]
+
+    # the header row itself is never split
+    assert _expand_stacked_rows([stacked]) == [stacked]
+
+
+def test_numeric_column_anchors_right_aligned():
+    # right edges are stable while left edges shift with the number of digits
+    nums = [("1", 90, 100), ("2", 140, 150),
+            ("10", 80, 100), ("20", 130, 150),
+            ("100", 70, 100), ("300", 120, 150),
+            ("7", 85, 100), ("40", 125, 150),
+            ("55", 75, 100), ("600", 105, 150)]
+    lines = [[W(0, i * 10, 10, i * 10 + 10, "row"),
+              W(x0, i * 10, x1, i * 10 + 10, text)]
+             for i, (text, x0, x1) in enumerate(nums)]
+    axis, cols = _numeric_column_anchors(lines, len(lines))
+    assert axis == 2
+    assert len(cols) == 2
+
+
+def test_is_numeric_cell_formats():
+    for ok in ("182", "1,234.56", "$182.4", "$ 1,234", "-$5", "($1,234)",
+               "(1,234)", "12%", "1,234*"):
+        assert _is_numeric_cell(ok), ok
+    for bad in ("N/A", "$0 -", "-", "see note", "1 2 3"):
+        assert not _is_numeric_cell(bad), bad
+
+
+def _pt(x, y):
+    return type("P", (), {"x": x, "y": y})()
+
+
+def _draw(rect, *items):
+    return {"rect": rect, "items": list(items)}
+
+
+def test_region_is_figure_uses_ink_scale():
+    bbox = (0, 0, 100, 100)
+    # checkmark-sized glyphs inside cells are too small relative to the region to be a figure
+    tiny = [_draw((10, 10, 14, 12), ("l", _pt(10, 10), _pt(12, 11)),
+                  ("l", _pt(12, 11), _pt(14, 10))) for _ in range(4)]
+    assert not _region_is_figure(tiny, bbox)
+    # one curve spanning the region is a plot
+    assert _region_is_figure([_draw((5, 5, 95, 95), ("c", _pt(5, 50), _pt(30, 5), _pt(60, 95), _pt(95, 50)))], bbox)
+    # three large drawings are enough even without a single dominant one
+    big3 = [_draw((5, 5, 45, 45), ("c", _pt(5, 5), _pt(20, 10), _pt(30, 40), _pt(45, 45))),
+            _draw((50, 5, 95, 45), ("c", _pt(50, 5), _pt(65, 10), _pt(80, 40), _pt(95, 45))),
+            _draw((5, 50, 45, 95), ("c", _pt(5, 50), _pt(20, 55), _pt(30, 90), _pt(45, 95)))]
+    assert _region_is_figure(big3, bbox)
+    # a single diagonal header line stays a table
+    assert not _region_is_figure([_draw((0, 0, 100, 10), ("l", _pt(0, 0), _pt(100, 10)))], bbox)
 
 
 # --------------------------------------------------------------------------

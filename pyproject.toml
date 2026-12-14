@@ -25,7 +25,9 @@ classifiers = [
 ]
 dependencies = [
     "python-docx>=1.1",
-    "pymupdf>=1.24,<2",
+    # >=1.28.2 is the first release whose find_tables() accepts use_layout (pdf.py disables the
+    # ONNX layout analyzer for speed); 2.x has layout analysis on by default.
+    "pymupdf>=1.28.2,<3",
     "openpyxl>=3.1",
     "xlrd>=2.0",
 ]

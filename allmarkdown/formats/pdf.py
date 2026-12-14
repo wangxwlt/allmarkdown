@@ -648,6 +648,47 @@ def _flatten_subheaders(rows: list[list[str]]) -> list[list[str]]:
     return out
 
 
+_NUMERIC_SEG_RE = re.compile(r"^\$?-?[\d,]+(?:\.\d+)?%?$")
+
+
+def _is_numeric_segment(text: str) -> bool:
+    """Whether one text line inside a cell is a single number (allowing $ , . % decorations)."""
+    return bool(_NUMERIC_SEG_RE.match(text.strip().replace(" ", "").replace("\u00a0", "")))
+
+
+def _expand_stacked_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Recover row boundaries lost when the printed rule grid is coarser than the data records.
+
+    A find_tables cell can hold several stacked text lines because the PDF draws a horizontal rule
+    only every N records (e.g. one rule per three tax-table rows). Those lines are independent
+    records, not wrapped text: they form a rectangular block whose numeric columns hold a number in
+    every segment. A row is expanded only when that block shape holds, so wrapped prose and
+    column-label rows (e.g. "$0 -" / "9,999", whose first segment is not a number) stay intact.
+    The first row is the header and is never split.
+    """
+    if len(rows) < 2:
+        return rows
+    out = [rows[0]]
+    for row in rows[1:]:
+        segs = [cell.split("\n") for cell in row]
+        counts = [len(s) for s in segs if len(s) > 1]
+        n = counts[0] if counts and all(c == counts[0] for c in counts) else 0
+        if n < 2:
+            out.append(row)
+            continue
+        numeric_cols = sum(
+            1 for s in segs
+            if len(s) == n and all(x.strip() for x in s)
+            and all(_is_numeric_segment(x) for x in s)
+        )
+        if numeric_cols < 2:
+            out.append(row)
+            continue
+        for k in range(n):
+            out.append([s[k].strip() if k < len(s) else "" for s in segs])
+    return out
+
+
 _FIGURE_MIN_AREA = 20000.0  # pt^2: smallest graphic block treated as a non-text region
 _FIGURE_MAX_PAGE_RATIO = 0.45  # a cluster larger than this is page furniture, not a figure
 _FIGURE_JOIN_PAD = 4.0  # pt: strokes of one figure are drawn separately, so neighbours this close join
@@ -784,25 +825,39 @@ def _detect_figure_rects(page, drawings=None, image_info=None) -> list:
 def _region_is_figure(drawings, bbox) -> bool:
     """Whether a find_tables() region is a figure (diagram/plot) rather than a real table.
 
-    A real table only has horizontal/vertical grid lines; a figure contains connecting lines/axes,
-    i.e. bezier curves or non-axis-aligned line segments. A single diagonal header cell (1~2 diagonal
-    lines) is still a table, hence the >= 3 diagonal-segment threshold.
+    A real table only has horizontal/vertical grid lines; a figure contains connecting lines/axes.
+    The signal is scale-invariant ink, not mere existence: a checkmark or arrow glyph drawn inside a
+    table cell is small relative to the region, while chart curves/axes span it. Only drawings that
+    are >=5% of the region's area and >=60% inside it count; the region is a figure when one such
+    drawing covers half the region, three do, or three long diagonals do. A single diagonal header
+    cell stays a table.
     """
-    diag = 0
+    bw, bh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    if bw <= 0 or bh <= 0:
+        return False
+    area = bw * bh
+    ink_area = big = diag = 0
     for d in drawings:
         dr = d["rect"]
-        if not (dr[2] > bbox[0] and dr[0] < bbox[2] and dr[3] > bbox[1] and dr[1] < bbox[3]):
+        inter_w = max(0.0, min(dr[2], bbox[2]) - max(dr[0], bbox[0]))
+        inter_h = max(0.0, min(dr[3], bbox[3]) - max(dr[1], bbox[1]))
+        d_area = max(0.0, dr[2] - dr[0]) * max(0.0, dr[3] - dr[1])
+        if d_area < area * 0.05 or inter_w * inter_h < d_area * 0.6:
+            continue
+        if any(it[0] == "c" for it in d["items"]):
+            big += 1
+            ink_area += d_area
             continue
         for it in d["items"]:
-            if it[0] == "c":
-                return True
             if it[0] == "l":
                 p1, p2 = it[1], it[2]
                 if abs(p2.x - p1.x) >= 0.5 and abs(p2.y - p1.y) >= 0.5:
-                    diag += 1
-                    if diag >= 3:
-                        return True
-    return False
+                    # Glyph strokes inside cells are short; only a diagonal spanning a real part of
+                    # the region (chart trend line / axis) counts.
+                    span = max(abs(p2.x - p1.x) / bw, abs(p2.y - p1.y) / bh)
+                    if span >= 0.15:
+                        diag += 1
+    return ink_area >= area * 0.5 or big >= 3 or diag >= 3
 
 
 def _has_parallel_table_rules(drawings, page_rect, *, horizontal: bool) -> bool:
@@ -859,6 +914,287 @@ def _has_parallel_table_rules(drawings, page_rect, *, horizontal: bool) -> bool:
     return False
 
 
+def _long_horizontal_rule_ys(drawings, page_width, min_ratio=0.40):
+    """Y-positions (merged within 2pt) of horizontal rules spanning >= min_ratio of the page width.
+
+    Long full-width rules frame the body of a horizontal-rule-only table; borderless vertical columns
+    inside that frame are then recovered from word alignment. Short decoration rules (underlines,
+    partial header rules) are excluded so they do not widen the frame.
+    """
+    min_span = page_width * min_ratio
+    raw = []
+    for d in drawings:
+        for it in d.get("items", ()):
+            if it[0] != "l":
+                continue
+            p1, p2 = it[1], it[2]
+            if abs(p2.y - p1.y) <= 1.5 and abs(p2.x - p1.x) >= min_span:
+                raw.append(round((p1.y + p2.y) / 2, 1))
+    if not raw:
+        return []
+    raw.sort()
+    merged = []
+    for pos in raw:
+        if merged and pos - merged[-1] <= 2.0:
+            continue
+        merged.append(pos)
+    return merged
+
+
+def _render_rows_as_tables(raw_rows, bbox, drawings, img_rects) -> list[dict]:
+    """Render raw_rows into table dicts, sharing one pipeline across both table sources.
+
+    raw_rows is a list of rows; each cell is (x0, x1, text) or None. The same column-signature
+    splitting, cell alignment, sub-header folding, and false-positive gates apply to find_tables
+    output and to the borderless fallback, so the two paths cannot drift apart.
+    """
+    out = []
+    if len(raw_rows) < 2:
+        return out
+    # Image text box: treat as an image (not a table) when the image covers most of the table region
+    if any(_rect_overlap_ratio(bbox, r) > 0.1 for r in img_rects):
+        return out
+    # Figure region (diagram/plot): its connecting lines/curves are not a table grid, skip it
+    if _region_is_figure(drawings, bbox):
+        return out
+    for grid_sig, seg in _split_table_rows(raw_rows):
+        rows = [_align_row(r, grid_sig) for r in seg]
+        if not any(c for row in rows for c in row):
+            continue
+        # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
+        nonempty_rows = sum(1 for row in rows if any(c for c in row))
+        if nonempty_rows < len(rows) / 2:
+            continue
+        # Boxed prose: a frame drawn around a paragraph yields one wide cell per line, so most
+        # rows hold a single non-empty cell. A real table has at least two populated columns in
+        # most of its rows (key/value tables included); a lone single-column table would fail
+        # here too, but layout alone cannot tell it apart from framed text.
+        multi_cell_rows = sum(1 for row in rows if sum(1 for c in row if c) >= 2)
+        if multi_cell_rows < nonempty_rows / 2:
+            continue
+        rows = _flatten_subheaders(rows)
+        rows = _expand_stacked_rows(rows)
+        md = _table_to_md(rows)
+        if md:
+            out.append({'bbox': (bbox[0], bbox[1], bbox[2], bbox[3]), 'md': md, 'grid_sig': grid_sig})
+    return out
+
+
+_NUM_CELL_RE = re.compile(r"^\(?[-+]?[\$€£¥]?-?[\d,]*\.?\d+[)%]?[*†‡]?$")  # one numeric cell
+
+
+def _is_numeric_cell(text: str) -> bool:
+    """A table cell holding a single number, including currency, percent and accounting formats."""
+    s = text.replace("\u00a0", " ").strip()
+    s = re.sub(r"(?<=[\$€£¥(])\s+", "", s)   # "$ 1,234" -> "$1,234"
+    s = re.sub(r"\s+(?=[)%*†‡])", "", s)      # "1,234 %" -> "1,234%"
+    return bool(_NUM_CELL_RE.match(s))
+
+
+def _cluster_xs(xs, tol):
+    """Cluster 1-D coordinates into centers with single-linkage tolerance `tol` (running mean)."""
+    xs = sorted(set(round(x, 1) for x in xs))
+    out = []
+    for x in xs:
+        if out and x - out[-1] <= tol:
+            k = len(out)
+            out[-1] = (out[-1] * k + x) / (k + 1)
+        else:
+            out.append(x)
+    return [round(c, 1) for c in out]
+
+
+def _align_words(ws, anchors, axis):
+    """Place a line's words on a column grid by their left (axis=0) or right (axis=2) edge."""
+    out = [""] * len(anchors)
+    for w in ws:
+        idx = min(range(len(anchors)), key=lambda j: abs(anchors[j] - w[axis]))
+        if abs(anchors[idx] - w[axis]) > _X0_TOL:
+            continue
+        out[idx] = f"{out[idx]} {w[4]}".strip() if out[idx] else w[4]
+    return out
+
+
+def _numeric_column_anchors(lines, total_lines):
+    """Find numeric data columns and the edge (left/right) they align on.
+
+    Numbers are left-aligned in some tables and right-aligned in others; clustering only the left
+    edge splits one right-aligned column into several (shorter and longer values start at different
+    x). Both edges are evaluated and the one yielding more numeric columns wins, ties keeping the
+    left edge so existing left-aligned tables are unaffected.
+    """
+    best_axis, best_cols = 0, []
+    for axis in (0, 2):
+        count = {}
+        for ws in lines:
+            for x in set(round(w[axis], 1) for w in ws):
+                count[x] = count.get(x, 0) + 1
+        cols = _cluster_xs([x for x, c in count.items() if c >= 2], _X0_TOL)
+        if len(cols) < 2:
+            continue
+        aligned = [_align_words(ws, cols, axis) for ws in lines]
+        numeric = []
+        for j in range(1, len(cols)):  # the leftmost stable column stays the label/row-number anchor
+            vals = [row[j] for row in aligned if row[j]]
+            if (vals and len(vals) / total_lines >= 0.25
+                    and sum(1 for v in vals if _is_numeric_cell(v)) / len(vals) >= 0.55):
+                numeric.append(cols[j])
+        if len(numeric) > len(best_cols):
+            best_axis, best_cols = axis, numeric
+    return best_axis, best_cols
+
+
+def _detect_borderless_tables(page, drawings, image_info=None, frame=None) -> list[dict]:
+    """Fallback: detect horizontal-rule-framed tables whose vertical columns are text-aligned only.
+
+    find_tables(use_layout=False) cannot see these because it needs vertical line segments to form
+    cells. Here the column grid is recovered from the words themselves: columns that repeat across
+    many rows are stable data columns, the leftmost stable column is the label/row-number anchor, and
+    every word left of the first data column is folded into the label cell. Rows are word y-clusters
+    inside the long horizontal-rule frame; wrapped/indented label continuations are merged back into
+    their logical row. The whole frame renders as one table (not one fragment per row signature).
+
+    `frame` (y_top, y_bottom) reuses the same reconstruction inside a region already localized by
+    another detector (a find_tables cell grid that is coarser than the text rows); when it is None
+    the frame is derived from the page's long horizontal rules.
+
+    Conservative gates keep ordinary prose pages unaffected: this only runs when find_tables found
+    nothing, the page has parallel long horizontal rules, and the recovered grid has at least one
+    numeric data column with most rows holding two or more populated cells.
+    """
+    if frame is None:
+        if not _has_parallel_table_rules(drawings, page.rect, horizontal=True):
+            return []
+        long_ys = _long_horizontal_rule_ys(drawings, page.rect.width)
+        if len(long_ys) < 2:
+            return []
+        y_top, y_bottom = long_ys[0], long_ys[-1]
+    else:
+        y_top, y_bottom = frame
+    if y_bottom - y_top < 20.0:
+        return []
+    words = page.get_text("words")
+    in_region = [w for w in words if y_top <= (w[1] + w[3]) / 2 <= y_bottom]
+    if len(in_region) < 6:
+        return []
+    img_rects = [i["bbox"] for i in (image_info or page.get_image_info())]
+    # Cluster words into text lines by y-center (single linkage, 3.5pt); table rows are
+    # typographically separated (>= ~6pt), so this groups one line without merging adjacent rows.
+    in_region.sort(key=lambda w: (w[1] + w[3]) / 2)
+    row_clusters = []
+    for w in in_region:
+        cy = (w[1] + w[3]) / 2
+        if row_clusters and cy - row_clusters[-1][0] <= 3.5:
+            ws = row_clusters[-1][1]
+            ws.append(w)
+            row_clusters[-1][0] = (row_clusters[-1][0] * (len(ws) - 1) + cy) / len(ws)
+        else:
+            row_clusters.append([cy, [w]])
+    raw_lines = [sorted(ws, key=lambda w: w[0]) for _cy, ws in row_clusters]
+    if len(raw_lines) < 3:
+        return []
+    n = len(raw_lines)
+    # Numeric data columns are the stable column anchors; the edge they align on (left or right)
+    # is chosen by whichever yields more such columns, so both left- and right-aligned numbers work.
+    axis, num_x = _numeric_column_anchors(raw_lines, n)
+    if not num_x:
+        return []
+    num_x.sort()
+    # Words left of the first numeric column's left boundary belong to the label column.
+    first_col_left = min(
+        w[0] for ws in raw_lines for w in ws if abs(w[axis] - num_x[0]) <= _X0_TOL
+    )
+    split_x = first_col_left - 6.0
+    label_left = min(w[0] for w in in_region)
+    grid_x = [label_left] + num_x     # col0 = label, col1.. = numeric data columns
+    # Align every line to the final [label, numeric...] grid.
+    final_rows = []
+    line_first_x = []
+    for ws in raw_lines:
+        row = [""] * len(grid_x)
+        for w in ws:
+            if w[0] < split_x:
+                row[0] = f"{row[0]} {w[4]}".strip() if row[0] else w[4]
+            else:
+                idx = min(range(1, len(grid_x)), key=lambda j: abs(grid_x[j] - w[axis]))
+                row[idx] = f"{row[idx]} {w[4]}".strip() if row[idx] else w[4]
+        final_rows.append(row)
+        line_first_x.append(ws[0][0] if ws else 1e9)
+    # Keep lines that look like table rows: >=2 populated cells, at least one in a numeric column
+    # (title/prose lines with no numbers are excluded and stay as body text).
+    keep = [i for i, row in enumerate(final_rows)
+            if sum(1 for c in row if c) >= 2 and any(row[j] for j in range(1, len(row)))]
+    if len(keep) < 2:
+        return []
+    # Merge wrapped/indented continuations: a line whose first word starts >12pt past the label anchor
+    # (e.g. "development loans10 ..." after "16 Construction and land") is folded into the row above.
+    merged = []
+    for i in keep:
+        if merged and line_first_x[i] - label_left > 12.0:
+            prev = merged[-1]
+            for j, c in enumerate(final_rows[i]):
+                if c:
+                    prev[j] = f"{prev[j]} {c}".strip() if prev[j] else c
+        else:
+            merged.append(list(final_rows[i]))
+    nonempty = [r for r in merged if any(c for c in r)]
+    if len(nonempty) < 2:
+        return []
+    if sum(1 for r in nonempty if sum(1 for c in r if c) >= 2) < len(nonempty) / 2:
+        return []
+    bbox = (label_left, y_top, max(w[2] for w in in_region), y_bottom)
+    if any(_rect_overlap_ratio(bbox, r) > 0.1 for r in img_rects) or _region_is_figure(drawings, bbox):
+        return []
+    md = _table_to_md(_expand_stacked_rows(nonempty))
+    if not md:
+        return []
+    # grid_sig carries the column x-positions so a continuation on the next page can dedup its header.
+    return [{'bbox': bbox, 'md': md, 'grid_sig': tuple(grid_x)}]
+
+
+def _md_cell_count(tables) -> int:
+    """Populated cells across rendered tables (header separator line excluded)."""
+    return sum(
+        1 for t in tables
+        for line in t["md"].split("\n")[2:]
+        for cell in line.strip().strip("|").split("|") if cell.strip()
+    )
+
+
+def _render_finder_tables(page, finder, drawings, image_info, img_rects) -> list[dict]:
+    """Render every find_tables() region, refining coarser rule grids from the text rows."""
+    tables = []
+    for tb in (finder.tables if finder else []):
+        raw_rows = []
+        for row in tb.rows:
+            cells = []
+            for c in row.cells:
+                if c is None:
+                    cells.append(None)
+                else:
+                    text = page.get_text("text", clip=(c[0], c[1], c[2], c[3])).strip()
+                    cells.append((c[0], c[2], text))
+            raw_rows.append(cells)
+        rendered = _render_rows_as_tables(raw_rows, tb.bbox, drawings, img_rects)
+        # Row-grid refinement: a cell holding several text lines while the table has few rows means
+        # the printed rules are coarser than the data records (one rule per N rows). Rebuild rows and
+        # columns from the words inside the same bbox, and keep the reconstruction only when it
+        # recovers more populated cells; ordinary wrapped-text tables fail the line-count signal or
+        # the reconstruction's numeric-column gate and stay on the original path.
+        cell_lines = [len(c[2].split("\n")) for row in raw_rows for c in row if c and c[2]]
+        # Only a gross mismatch qualifies: few rule rows holding many text lines each. Moderate
+        # wrapping (a normal table with multi-line cells) stays on the finder grid.
+        if (cell_lines and len(raw_rows) <= 4
+                and sum(cell_lines) >= 8 * len(raw_rows)
+                and max(cell_lines) >= 4):
+            refined = _detect_borderless_tables(
+                page, drawings, image_info, frame=(tb.bbox[1], tb.bbox[3]))
+            if refined and _md_cell_count(refined) > _md_cell_count(rendered):
+                rendered = refined
+        tables.extend(rendered)
+    return tables
+
+
 def _detect_tables(page, drawings=None, image_info=None) -> list[dict]:
     """Visual table detection: PyMuPDF find_tables() locates table regions, then rows are split into
     logical tables and rendered per table via cell bbox clip.
@@ -875,67 +1211,36 @@ def _detect_tables(page, drawings=None, image_info=None) -> list[dict]:
     # Skip the expensive table finder on sparse text pages only when the drawings also lack
     # plausible table rules. A small number of long parallel rules is enough to identify a
     # partial grid, including horizontal-rule-only tables with text-aligned columns.
+    # use_layout=False: disable pymupdf 2.x's ONNX layout analyzer (BoxRFDGNN / TableGridExtractorV2 /
+    # ImageFeatureExtractorV1), which adds ~200–500 ms per page with negligible improvement on
+    # standard bordered tables. Borderless tables that would need the model are recovered by the
+    # cheap word-alignment fallback _detect_borderless_tables() when find_tables finds nothing.
     if drawings is None:
         drawings = page.get_drawings()
     sparse_without_rects = len(drawings) <= 6 and not any(
         it[0] == "re" for d in drawings for it in d.get("items", ())
     )
     if not sparse_without_rects:
-        finder = page.find_tables()
+        finder = page.find_tables(use_layout=False)
     else:
         horizontal_rules = _has_parallel_table_rules(drawings, page.rect, horizontal=True)
         vertical_rules = _has_parallel_table_rules(drawings, page.rect, horizontal=False)
         if horizontal_rules and not vertical_rules:
-            finder = page.find_tables(vertical_strategy="text", horizontal_strategy="lines")
+            finder = page.find_tables(vertical_strategy="text", horizontal_strategy="lines", use_layout=False)
         elif vertical_rules and not horizontal_rules:
-            finder = page.find_tables(vertical_strategy="lines", horizontal_strategy="text")
+            finder = page.find_tables(vertical_strategy="lines", horizontal_strategy="text", use_layout=False)
         elif horizontal_rules or vertical_rules:
-            finder = page.find_tables()
-    tables = []
-    if finder is None or not finder.tables:
-        return tables
+            finder = page.find_tables(use_layout=False)
     if image_info is None:
         image_info = page.get_image_info()
     img_rects = [i["bbox"] for i in image_info]
-    for tb in finder.tables:
-        # Image text box: treat as an image (not a table) when the image covers most of the table region
-        if any(_rect_overlap_ratio(tb.bbox, r) > 0.1 for r in img_rects):
-            continue
-        # Figure region (diagram/plot): its connecting lines/curves are not a table grid, skip it
-        if _region_is_figure(drawings, tb.bbox):
-            continue
-        raw_rows = []
-        for row in tb.rows:
-            cells = []
-            for c in row.cells:
-                if c is None:
-                    cells.append(None)
-                else:
-                    text = page.get_text("text", clip=(c[0], c[1], c[2], c[3])).strip()
-                    cells.append((c[0], c[2], text))
-            raw_rows.append(cells)
-        if len(raw_rows) < 2:
-            continue
-        for grid_sig, seg in _split_table_rows(raw_rows):
-            rows = [_align_row(r, grid_sig) for r in seg]
-            if not any(c for row in rows for c in row):
-                continue
-            # Frame-style graphic: a too-low non-empty row ratio means there is only a frame with no data
-            nonempty_rows = sum(1 for row in rows if any(c for c in row))
-            if nonempty_rows < len(rows) / 2:
-                continue
-            # Boxed prose: a frame drawn around a paragraph yields one wide cell per line, so most
-            # rows hold a single non-empty cell. A real table has at least two populated columns in
-            # most of its rows (key/value tables included); a lone single-column table would fail
-            # here too, but layout alone cannot tell it apart from framed text.
-            multi_cell_rows = sum(1 for row in rows if sum(1 for c in row if c) >= 2)
-            if multi_cell_rows < nonempty_rows / 2:
-                continue
-            rows = _flatten_subheaders(rows)
-            md = _table_to_md(rows)
-            if md:
-                bbox = tb.bbox
-                tables.append({'bbox': (bbox[0], bbox[1], bbox[2], bbox[3]), 'md': md, 'grid_sig': grid_sig})
+    tables = _render_finder_tables(page, finder, drawings, image_info, img_rects)
+    # find_tables() found no region at all: try the cheap borderless reconstruction. Escalating to
+    # the complementary finder strategies was measured separately and rejected: on this corpus it
+    # returned no table the refinement path had not already recovered, while turning prose pages
+    # with rules into false tables (census/1040es text-F1 regressions) and adding ~3s.
+    if _md_cell_count(tables) == 0 and (finder is None or not finder.tables):
+        tables = _detect_borderless_tables(page, drawings, image_info)
     return tables
 
 
