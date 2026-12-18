@@ -712,7 +712,7 @@
                     <div class="chart-container">
                         <canvas id="starsChart"></canvas>
                     </div>
-                    <p id="stars-loading" class="note">Loading star history from GitHub API...</p>
+                    <p id="stars-loading" class="note">Loading star history...</p>
                     <p id="stars-note" class="note hidden"></p>
                 </section>
 
@@ -1705,63 +1705,12 @@
             renderCommunityTrends(state.dailyHistory || []);
         }
 
-        async function fetchStarHistory() {
-            // Check sessionStorage cache
-            var cached = sessionStorage.getItem('starHistory');
-            if (cached) {
-                try {
-                    starHistory = JSON.parse(cached);
-                    renderStarChart();
-                    return;
-                } catch (e) { /* ignore bad cache */ }
-            }
-
-            try {
-                var stars = [];
-                var page = 1;
-                var perPage = 100;
-                var done = false;
-
-                while (!done) {
-                    var url = 'https://api.github.com/repos/' + REPO_OWNER + '/' + REPO_NAME + '/stargazers?per_page=' + perPage + '&page=' + page;
-                    var resp = await fetch(url, {
-                        headers: { 'Accept': 'application/vnd.github.star+json' }
-                    });
-
-                    if (resp.status === 403) {
-                        throw new Error('GitHub API rate limit reached');
-                    }
-                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-
-                    var data = await resp.json();
-                    if (data.length === 0) { done = true; break; }
-
-                    for (var i = 0; i < data.length; i++) {
-                        stars.push(data[i].starred_at);
-                    }
-
-                    if (data.length < perPage) { done = true; }
-                    page++;
-
-                    // Safety: max 10 pages (1000 stars)
-                    if (page > 10) break;
-                }
-
-                // Sort chronologically
-                stars.sort();
-                starHistory = stars;
-
-                // Cache in sessionStorage
-                sessionStorage.setItem('starHistory', JSON.stringify(stars));
-
-                renderStarChart();
-
-            } catch (err) {
-                hide('stars-loading');
-                show('stars-note');
-                setText('stars-note', 'Could not load star history: ' + err.message);
-                console.error('Star history fetch failed:', err);
-            }
+        function fetchStarHistory() {
+            // Star timestamps are collected by the workflow and published in the
+            // gist state — GitHub's stargazers endpoint requires authentication,
+            // so it cannot be fetched anonymously from the browser.
+            starHistory = (currentState && currentState.starHistory) || [];
+            renderStarChart();
         }
 
         function renderStarChart() {

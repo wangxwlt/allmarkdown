@@ -255,6 +255,33 @@ jobs:
               console.log(`Repo metadata error: ${e.message}`);
             }
 
+            // 5.5. Star history snapshot (starred_at timestamps)
+            // GitHub's stargazers endpoint requires authentication, so it cannot
+            // be fetched from the static dashboard. Collect it here and publish
+            // it in the gist state instead.
+            try {
+              const starTimestamps = [];
+              const MAX_STAR_PAGES = 10;
+              for (let page = 1; page <= MAX_STAR_PAGES; page++) {
+                const res = await github.rest.repos.listStargazers({
+                  owner, repo, per_page: 100, page,
+                  headers: { accept: "application/vnd.github.star+json" }
+                });
+                const batch = res.data || [];
+                for (const s of batch) {
+                  if (s && s.starred_at) starTimestamps.push(s.starred_at);
+                }
+                if (batch.length < 100) break;
+              }
+              if (starTimestamps.length > 0) {
+                starTimestamps.sort();
+                state.starHistory = starTimestamps;
+              }
+              console.log(`Star history: ${(state.starHistory || []).length} stars`);
+            } catch (e) {
+              console.log(`Star history error: ${e.message}`);
+            }
+
             // 6. Referrers snapshot (top 10, refreshed daily)
             try {
               const referrers = await github.rest.repos.getTopReferrers({ owner, repo });
