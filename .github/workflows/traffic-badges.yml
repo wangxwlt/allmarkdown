@@ -29,8 +29,25 @@ jobs:
         with:
           github-token: ${{ secrets.TRAFFIC_GIST_TOKEN }}
           script: |
-            const { getOctokit } = require('@actions/github');
-            const readGh = getOctokit(process.env.READ_TOKEN);
+            const readGh = {
+              rest: { repos: {
+                getClones: async ({ owner, repo, per }) => ({ data: await readApi(`/repos/${owner}/${repo}/traffic/clones?per=${per}`) }),
+                getViews: async ({ owner, repo, per }) => ({ data: await readApi(`/repos/${owner}/${repo}/traffic/views?per=${per}`) }),
+                getTopReferrers: async ({ owner, repo }) => ({ data: await readApi(`/repos/${owner}/${repo}/traffic/referrers`) }),
+                getTopPaths: async ({ owner, repo }) => ({ data: await readApi(`/repos/${owner}/${repo}/traffic/popular/paths`) })
+              } }
+            };
+            async function readApi(path) {
+              const res = await fetch(`https://api.github.com${path}`, {
+                headers: {
+                  authorization: `Bearer ${process.env.READ_TOKEN}`,
+                  accept: "application/vnd.github+json",
+                  "user-agent": "ghtraf-workflow"
+                }
+              });
+              if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+              return await res.json();
+            }
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const gistId = process.env.GIST_ID;
