@@ -17,15 +17,20 @@ concurrency:
 jobs:
   update-badges:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Fetch stats and update gist
         uses: actions/github-script@v8
         env:
           GIST_ID: ${{ vars.TRAFFIC_GIST_ID }}
           ARCHIVE_GIST_ID: ${{ vars.TRAFFIC_ARCHIVE_GIST_ID }}
+          READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           github-token: ${{ secrets.TRAFFIC_GIST_TOKEN }}
           script: |
+            const { getOctokit } = require('@actions/github');
+            const readGh = getOctokit(process.env.READ_TOKEN);
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const gistId = process.env.GIST_ID;
@@ -155,7 +160,7 @@ jobs:
             if (!state._lastSeenUniqueClones) state._lastSeenUniqueClones = {};
 
             try {
-              const traffic = await github.rest.repos.getClones({ owner, repo, per: "day" });
+              const traffic = await readGh.rest.repos.getClones({ owner, repo, per: "day" });
               for (const day of traffic.data.clones) {
                 const dateKey = day.timestamp.slice(0, 10);
                 const previousCount = state.lastSeenCloneCounts[dateKey] || 0;
@@ -200,7 +205,7 @@ jobs:
             if (!state._lastSeenUniqueViews) state._lastSeenUniqueViews = {};
 
             try {
-              const viewTraffic = await github.rest.repos.getViews({ owner, repo, per: "day" });
+              const viewTraffic = await readGh.rest.repos.getViews({ owner, repo, per: "day" });
               for (const day of viewTraffic.data.views) {
                 const dateKey = day.timestamp.slice(0, 10);
                 const previousCount = state.lastSeenViewCounts[dateKey] || 0;
@@ -257,7 +262,7 @@ jobs:
 
             // 6. Referrers snapshot (top 10, refreshed daily)
             try {
-              const referrers = await github.rest.repos.getTopReferrers({ owner, repo });
+              const referrers = await readGh.rest.repos.getTopReferrers({ owner, repo });
               state.referrers = referrers.data.map(r => ({
                 source: r.referrer, count: r.count, uniques: r.uniques
               }));
@@ -268,7 +273,7 @@ jobs:
 
             // 6.5. Popular paths snapshot (top 10 pages visited)
             try {
-              const paths = await github.rest.repos.getTopPaths({ owner, repo });
+              const paths = await readGh.rest.repos.getTopPaths({ owner, repo });
               state.popularPaths = paths.data.map(p => ({
                 path: p.path,
                 title: (p.title || '').replace(/\u00c3\u201a\u00c2\u00b7/g, ' \u00b7 ').replace(/\u00c2\u00b7/g, '\u00b7'),
