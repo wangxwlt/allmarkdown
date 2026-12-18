@@ -23,6 +23,7 @@ jobs:
         env:
           GIST_ID: ${{ vars.TRAFFIC_GIST_ID }}
           ARCHIVE_GIST_ID: ${{ vars.TRAFFIC_ARCHIVE_GIST_ID }}
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_GIST_TOKEN }}
         with:
           github-token: ${{ secrets.TRAFFIC_GIST_TOKEN }}
           script: |
@@ -263,11 +264,18 @@ jobs:
               const starTimestamps = [];
               const MAX_STAR_PAGES = 10;
               for (let page = 1; page <= MAX_STAR_PAGES; page++) {
-                const res = await github.rest.repos.listStargazers({
-                  owner, repo, per_page: 100, page,
-                  headers: { accept: "application/vnd.github.star+json" }
-                });
-                const batch = res.data || [];
+                const res = await fetch(
+                  `https://api.github.com/repos/${owner}/${repo}/stargazers?per_page=100&page=${page}`,
+                  {
+                    headers: {
+                      authorization: `Bearer ${process.env.TRAFFIC_TOKEN}`,
+                      accept: "application/vnd.github.star+json",
+                      "user-agent": "ghtraf-workflow"
+                    }
+                  }
+                );
+                if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+                const batch = await res.json();
                 for (const s of batch) {
                   if (s && s.starred_at) starTimestamps.push(s.starred_at);
                 }
