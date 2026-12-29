@@ -1,6 +1,7 @@
 """Conversion orchestration and format registration: iterate/dispatch conversion, plus the format registry."""
 
 import logging
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -30,6 +31,11 @@ def register(ext: str):
     return deco
 
 
+def _write_md(md_path: Path, content: str) -> None:
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(content, encoding="utf-8")
+
+
 def convert_to_md(file_path: Path, output_dir: Optional[Path] = None,
                   add_toc: bool = False, keep_original_toc: bool = False,
                   fill_merged_cells: str = "v") -> tuple[Path, str]:
@@ -47,12 +53,26 @@ def convert_to_md(file_path: Path, output_dir: Optional[Path] = None,
         md_content = _build_toc(md_content)
 
     if output_dir:
-        output_dir.mkdir(parents=True, exist_ok=True)
         md_path = output_dir / f"{file_path.stem}.md"
-        md_path.write_text(md_content, encoding="utf-8")
+        _write_md(md_path, md_content)
         return md_path, md_content
 
     return file_path, md_content
+
+
+def _batch_md_path(source: Path, output_dir: Path, shared_stem: bool) -> Path:
+    # Reserve report.pdf.md for report.pdf, even if report.pdf.txt is present.
+    if shared_stem or Path(source.stem).suffix.lower() in _CONVERTERS:
+        return output_dir / f"{source.name}.md"
+    return output_dir / f"{source.stem}.md"
+
+
+def _can_reuse(source: Path, target: Path) -> bool:
+    if not target.is_file() or target.stat().st_mtime <= source.stat().st_mtime:
+        return False
+    # A sibling may have disappeared since the previous conversion. Its old
+    # report.md cannot be trusted if report.txt.md also exists.
+    return target.stem == source.name or not target.with_name(f"{source.name}.md").exists()
 
 
 def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
@@ -64,6 +84,8 @@ def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
     """
     Walk a directory and convert all supported files. Caching is enabled by
     default: an existing .md file is skipped if it is newer than the source.
+    Files in the same directory sharing a stem keep their source extensions
+    before .md so each file has its own output and cache entry.
 
     Args:
         input_dir: Source directory.
@@ -90,6 +112,7 @@ def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
         files_to_convert.append(file_path)
 
     total = len(files_to_convert)
+    stems = Counter((p.parent, p.stem.casefold()) for p in files_to_convert) if output_dir else {}
     results = []
     success_count = 0
     skip_count = 0
@@ -97,10 +120,13 @@ def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
 
     for i, file_path in enumerate(files_to_convert):
         rel_path = file_path.relative_to(input_dir)
+        md_path = None
+        if output_dir:
+            shared = stems[file_path.parent, file_path.stem.casefold()] > 1
+            md_path = _batch_md_path(file_path, output_dir / rel_path.parent, shared)
 
-        if not force_reconvert and output_dir:
-            md_path = output_dir / rel_path.with_suffix(".md")
-            if md_path.exists() and md_path.stat().st_mtime > file_path.stat().st_mtime:
+        if not force_reconvert and md_path:
+            if _can_reuse(file_path, md_path):
                 md_content = md_path.read_text(encoding="utf-8")
                 results.append({
                     "file_path": str(rel_path),
@@ -113,11 +139,12 @@ def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
                 continue
 
         try:
-            out_subdir = output_dir / rel_path.parent if output_dir else None
-            md_path, md_content = convert_to_md(
-                file_path, out_subdir,
+            _, md_content = convert_to_md(
+                file_path,
                 add_toc=add_toc, keep_original_toc=keep_original_toc,
                 fill_merged_cells=fill_merged_cells)
+            if md_path:
+                _write_md(md_path, md_content)
             results.append({
                 "file_path": str(rel_path),
                 "abs_path": str(file_path),

@@ -114,6 +114,85 @@ def test_convert_all_cache(tmp_path):
     assert results[0]["md_content"] == "cached content"
 
 
+@pytest.mark.parametrize("force", [False, True])
+def test_convert_all_same_stem_keeps_both_formats(tmp_path, force):
+    from docx import Document
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    folder = src / "invoices"
+    folder.mkdir(parents=True)
+    (folder / "may.txt").write_text("text invoice", encoding="utf-8")
+    doc = Document()
+    doc.add_paragraph("word invoice")
+    doc.save(folder / "may.docx")
+    (src / "may.txt").write_text("summary", encoding="utf-8")
+    legacy = out / "invoices" / "may.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("ambiguous old output", encoding="utf-8")
+    newer = legacy.stat().st_mtime + 10
+    os.utime(legacy, (newer, newer))
+
+    rows = convert_all(src, out, force_reconvert=force)
+    expected = {
+        "invoices/may.txt": ("text invoice", "invoices/may.txt.md"),
+        "invoices/may.docx": ("word invoice", "invoices/may.docx.md"),
+        "may.txt": ("summary", "may.md"),
+    }
+    assert len(rows) == len(expected)
+    for row in rows:
+        assert row["error"] is None
+        content, target = expected[Path(row["file_path"]).as_posix()]
+        assert content in row["md_content"]
+        assert (out / target).read_text(encoding="utf-8") == row["md_content"]
+    assert legacy.read_text(encoding="utf-8") == "ambiguous old output"
+
+
+def test_convert_all_same_stem_caches_each_file_separately(tmp_path):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    for ext in ("txt", "pdf"):
+        file = src / f"notes.{ext}"
+        file.touch()
+        cache = out / f"notes.{ext}.md"
+        cache.write_text(f"cached {ext}", encoding="utf-8")
+        newer = file.stat().st_mtime + 10
+        os.utime(cache, (newer, newer))
+    rows = convert_all(src, out)
+    assert {r["file_path"]: r["md_content"] for r in rows} == {
+        "notes.txt": "cached txt", "notes.pdf": "cached pdf",
+    }
+
+
+def test_convert_all_after_removing_one_format(tmp_path):
+    src, out = tmp_path / "week.txt", tmp_path / "out"
+    src.write_text("remaining document", encoding="utf-8")
+    out.mkdir()
+    # The old, unqualified cache could belong to a now absent week.pdf.
+    legacy = out / "week.md"
+    legacy.write_text("old pdf", encoding="utf-8")
+    newer = src.stat().st_mtime + 10
+    os.utime(legacy, (newer, newer))
+    (out / "week.txt.md").write_text("remaining document", encoding="utf-8")
+    rows = convert_all(tmp_path, out)
+    assert "remaining document" in rows[0]["md_content"]
+
+
+def test_convert_all_compound_stem_cannot_take_another_files_cache(tmp_path):
+    src = tmp_path / "week.pdf.txt"
+    src.write_text("plain text", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    cache = out / "week.pdf.md"
+    cache.write_text("converted PDF", encoding="utf-8")
+    newer = src.stat().st_mtime + 10
+    os.utime(cache, (newer, newer))
+    rows = convert_all(tmp_path, out)
+    assert "plain text" in rows[0]["md_content"]
+    assert (out / "week.pdf.txt.md").read_text(encoding="utf-8") == rows[0]["md_content"]
+    assert cache.read_text(encoding="utf-8") == "converted PDF"
+
+
 def test_convert_all_force_reconvert(tmp_path):
     src = tmp_path / "a.txt"
     src.write_text("正文\n", encoding="utf-8")
