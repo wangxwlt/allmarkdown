@@ -164,18 +164,45 @@ def test_convert_all_same_stem_caches_each_file_separately(tmp_path):
     }
 
 
-def test_convert_all_after_removing_one_format(tmp_path):
-    src, out = tmp_path / "week.txt", tmp_path / "out"
-    src.write_text("remaining document", encoding="utf-8")
-    out.mkdir()
-    # The old, unqualified cache could belong to a now absent week.pdf.
-    legacy = out / "week.md"
-    legacy.write_text("old pdf", encoding="utf-8")
-    newer = src.stat().st_mtime + 10
-    os.utime(legacy, (newer, newer))
-    (out / "week.txt.md").write_text("remaining document", encoding="utf-8")
-    rows = convert_all(tmp_path, out)
-    assert "remaining document" in rows[0]["md_content"]
+def test_convert_all_after_removing_one_format(tmp_path, monkeypatch):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    text, sibling = src / "week.txt", src / "week.pdf"
+    text.write_text("remaining document", encoding="utf-8")
+    os.utime(text, (1700000000, 1700000000))
+    sibling.touch()
+    monkeypatch.setitem(_CONVERTERS, ".pdf", lambda *args, **kwargs: "PDF")
+    convert_all(src, out)
+    assert (out / "week.txt.md").is_file()
+    sibling.unlink()
+    convert_all(src, out)
+    target = out / "week.md"
+    assert "remaining document" in target.read_text(encoding="utf-8")
+
+    def unexpected_conversion(*args, **kwargs):
+        pytest.fail("Expected a cache hit after the first run without week.pdf")
+
+    monkeypatch.setitem(_CONVERTERS, ".txt", unexpected_conversion)
+    assert convert_all(src, out)[0]["md_content"] == target.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("name", "sibling", "expected"), [
+    ("may.txt", "may.pdf", "may.txt.md"),
+    ("may.pdf.txt", None, "may.pdf.txt.md"),
+    ("may.txt", "may.unsupported", "may.md"),
+])
+def test_single_and_batch_use_same_name(tmp_path, name, sibling, expected, monkeypatch):
+    monkeypatch.setitem(_CONVERTERS, ".pdf", lambda *args, **kwargs: "PDF")
+    src = tmp_path / "src"
+    src.mkdir()
+    text = src / name
+    text.write_text("invoice", encoding="utf-8")
+    if sibling:
+        (src / sibling).touch()
+    single, content = convert_to_md(text, tmp_path / "single")
+    assert single.name == expected
+    convert_all(src, tmp_path / "batch")
+    assert (tmp_path / "batch" / expected).read_text(encoding="utf-8") == content
 
 
 def test_convert_all_compound_stem_cannot_take_another_files_cache(tmp_path):

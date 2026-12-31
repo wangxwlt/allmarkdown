@@ -53,14 +53,22 @@ def convert_to_md(file_path: Path, output_dir: Optional[Path] = None,
         md_content = _build_toc(md_content)
 
     if output_dir:
-        md_path = output_dir / f"{file_path.stem}.md"
+        md_path = _md_path(file_path, output_dir)
         _write_md(md_path, md_content)
         return md_path, md_content
 
     return file_path, md_content
 
 
-def _batch_md_path(source: Path, output_dir: Path, shared_stem: bool) -> Path:
+def _md_path(source: Path, output_dir: Path, shared_stem: Optional[bool] = None) -> Path:
+    if shared_stem is None:
+        stem = source.stem.casefold()
+        shared_stem = any(
+            other != source and other.stem.casefold() == stem
+            and other.suffix.lower() in _CONVERTERS
+            and not _should_skip(other) and not other.is_dir()
+            for other in source.parent.iterdir()
+        )
     # Reserve report.pdf.md for report.pdf, even if report.pdf.txt is present.
     if shared_stem or Path(source.stem).suffix.lower() in _CONVERTERS:
         return output_dir / f"{source.name}.md"
@@ -68,11 +76,7 @@ def _batch_md_path(source: Path, output_dir: Path, shared_stem: bool) -> Path:
 
 
 def _can_reuse(source: Path, target: Path) -> bool:
-    if not target.is_file() or target.stat().st_mtime <= source.stat().st_mtime:
-        return False
-    # A sibling may have disappeared since the previous conversion. Its old
-    # report.md cannot be trusted if report.txt.md also exists.
-    return target.stem == source.name or not target.with_name(f"{source.name}.md").exists()
+    return target.is_file() and target.stat().st_mtime > source.stat().st_mtime
 
 
 def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
@@ -123,7 +127,7 @@ def convert_all(input_dir: Path, output_dir: Optional[Path] = None,
         md_path = None
         if output_dir:
             shared = stems[file_path.parent, file_path.stem.casefold()] > 1
-            md_path = _batch_md_path(file_path, output_dir / rel_path.parent, shared)
+            md_path = _md_path(file_path, output_dir / rel_path.parent, shared)
 
         if not force_reconvert and md_path:
             if _can_reuse(file_path, md_path):
