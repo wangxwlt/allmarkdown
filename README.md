@@ -128,6 +128,13 @@ Command-line arguments:
 | `--fill-merged-cells` | Merged-cell fill strategy for DOCX tables: `v` (default, fill vertically and leave horizontal blank), `h` (fill horizontally and leave vertical blank), `both` (fill all), `none` (blank all); has no effect on xls/xlsx |
 | `--force` | Force re-conversion, ignoring the cache |
 
+Single-file and batch conversion both use `report.md` for `report.txt` by default.
+When `report.pdf` and `report.txt` share a folder, they produce `report.pdf.md`
+and `report.txt.md`, leaving any existing `report.md` untouched.
+If the remaining name still ends in a supported extension after stripping the
+final extension, the full filename is also kept to avoid collisions.
+For example, `report.pdf.txt` becomes `report.pdf.txt.md`.
+
 ## Python API
 
 ```python

@@ -128,6 +128,11 @@ python -m allmarkdown 文件.pdf
 | `--fill-merged-cells` | DOCX 表格的合并单元格填充策略：`v`（默认，纵向填充、横向留空）、`h`（横向填充、纵向留空）、`both`（全部填充）、`none`（全部留空）；对 xls/xlsx 不生效 |
 | `--force` | 强制重新转换，忽略缓存 |
 
+单文件和批量转换默认都将 `report.txt` 写入 `report.md`。如果同一目录中同时存在
+`report.pdf` 和 `report.txt`，则分别生成 `report.pdf.md` 和 `report.txt.md`，
+不改动原有的 `report.md`。如果去掉最后一个扩展名后，剩余文件名仍以受支持的
+扩展名结尾，也会保留完整文件名以避免重名。例如，`report.pdf.txt` 生成 `report.pdf.txt.md`。
+
 ## Python API
 
 ```python
