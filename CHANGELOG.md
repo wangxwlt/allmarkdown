@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Batch conversion (`convert_all`) no longer lets same-stem files (e.g. `may.txt` and `may.docx`) share one Markdown output path and cache entry.
 - Heading and table recognition regressions on dense regulations, papers, and multi-column layouts.
 
 ## [0.0.3] - 2026-12-14
