@@ -56,18 +56,18 @@ The table lists only documents you need to obtain yourself; `sample1.docx` and `
 
 > **anymd is an optional comparison target**: it has no Python package. The evaluation script locates its executable via the `ANYMD_BIN` environment variable (or `shutil.which("anymd")`); when it cannot be located, the tool is automatically removed from `TOOLS` and the rest still evaluate normally. Reproducing results that include anymd therefore requires the anymd binary first.
 
-> **docforge is also an optional comparison target**: located via `DOCFORGE_BIN` (or `shutil.which("docforge")`); when absent it is removed automatically. docforge 0.1.0 declares `pymupdf>=1.24` with no upper bound, and 1.28.2 throws `FzErrorArgument: Invalid bandwriter header dimensions` on some PDFs; the results in this report come from an environment pinned to **PyMuPDF 1.24.11**, otherwise files such as `report-plz` and `cjk-jp-stat-elderly` fail outright and the scores are not comparable.
+> **docforge is also an optional comparison target**: located via `DOCFORGE_BIN` (or `shutil.which("docforge")`); when absent it is removed automatically. docforge 0.1.0 declares `pymupdf>=1.24` with no upper bound, and 1.28.2 throws `FzErrorArgument: Invalid bandwriter header dimensions` on some PDFs; earlier runs of this report pinned **PyMuPDF 1.24.11** so that files such as `report-plz` and `cjk-jp-stat-elderly` (AgentDocBench samples) do not fail outright. This run's docforge used PyMuPDF 1.28.2 (injected via `PYTHONPATH`) and converted all 25 files with per-file results identical to the 1.24.11-pinned run on this sample set.
 
 ## 2. Test environment
 
 | Item | Version |
 | --- | --- |
-| allmarkdown | 0.0.3 |
+| allmarkdown | 0.0.4 |
 | markitdown | 0.1.9 |
 | pandoc | 3.14 |
 | anydoc (firecrawl-anydoc) | 0.2.5 |
 | anymd | 8.5.19 (Rust prebuilt CLI, not a Python package; wired in via the `ANYMD_BIN` environment variable) |
-| docforge | 0.1.0 (PyMuPDF pinned to 1.24.11; wired in via the `DOCFORGE_BIN` environment variable) |
+| docforge | 0.1.0 (this run uses PyMuPDF 1.28.2; earlier runs pinned 1.24.11; wired in via the `DOCFORGE_BIN` environment variable) |
 | Python | 3.12.3 (macOS) |
 
 ## 3. Tools under test
@@ -197,7 +197,7 @@ Total sample count: 9 synthetic + 17 real = 26.
 **Ground truth (GT) source**: taken directly from the original documents themselves (e.g., document table of contents, heading styles, native table structure), not from any tool's conversion output, to keep the comparison fair. The rules are:
 
 - **Headings**: entries in a document's table of contents are treated as heading ground truth; for PDF/docx without a TOC, headings are determined by large-font or heading-style standalone lines; numbered clause headings inside annexes (ANNEX/APPENDIX), at section/clause/sub-clause level, are counted consistent with the system's parsing scope; for txt, headings are determined by numbered lines at paragraph start. **The main title is recorded as-is**: when the document has a main title, it is counted as level 1 in `headings` and its text is also written into `main_title`; when the document has no main title, `main_title` is `null` and the top-level body headings start at level 1 directly (no file-name placeholder). xlsx/xls sheet names sit below the main title (level 2 when a main title exists, level 1 otherwise). The Title in PDF metadata is not counted as a heading.
-- **Tables**: xlsx/xls are counted by sheets that contain table data; docx by native tables; pdf by the visual table regions in the original, excluding header/footer decorative lines. The evaluation only checks whether an original table corresponds to an output table block; it does not compare row/column counts, cell content, or formatting fidelity.
+- **Tables**: xlsx/xls are counted by sheets that contain table data; docx by native tables; pdf by the visual table regions in the original, excluding header/footer decorative lines. The evaluation only checks whether an original table corresponds to an output table block; it does not compare row/column counts, cell content, or formatting fidelity. A table block is counted once per logical table: a continuation on the next page is counted at its starting page, and several sections inside one framed table (e.g. the NIST Warning Notice's Withdrawn / Superseding / Additional Information bands) still count as one block.
 
 > **Ground-truth rule change this run**: 16 of the 26 samples record a real main title, and 10 (`bench_docx`, `bench_pdf`, `bench_txt`, `bench_xls`, `bench_xlsx`, the four `messy_*` formats, `sample_spreadsheet`) are recorded as `main_title: null`. The previous approach used a file-name placeholder title, which distorted the fact of "does a main title exist" and shifted the level of every body heading by one. The ground truth now describes only the document's real structure.
 
@@ -245,26 +245,26 @@ Headings are split into **two independent metrics**, because "finding which line
 - **Unsupported format** (the tool has no reader for it at all, e.g. pandoc has no PDF or `.xls` reader, anydoc has no txt reader): the file is excluded from that tool's denominator entirely. This is a capability boundary already measured by 5.1, so it is not charged twice as a miss.
 - **Format marked supported in this evaluation but failed to convert** (e.g. anydoc crashing on `messy.pdf`): every GT item in that file is counted as a miss. This keeps scores from being inflated by skipping hard files.
 - **Converted successfully but outside the tool's declared scope** (docforge only: it hands docx/xlsx/txt straight to PyMuPDF, "succeeding" but silently downgrading): the file is not scored and its GT items do not enter the denominator. A zero exit code does not equal the ability to parse that format, otherwise a tool that only extracts plain text could get the same treatment as a real layout parser just by "opening successfully". The output is still kept in the output directory for manual review.
-- Each result row therefore reports `scored N/M files`, so a reader can see how much of the suite the number covers. Concretely, pandoc's table score covers only 7 of the 14 table-scored files (it cannot open any PDF), while allmarkdown, anydoc, and anymd cover 14/14; docforge covers only 6/14 under the rule above.
+- Each result row therefore reports `scored N/M files`, so a reader can see how much of the suite the number covers. Concretely, pandoc's table score covers only 7 of the 15 table-scored files (it cannot open any PDF), while allmarkdown, anydoc, and anymd cover 15/15; docforge covers only 7/15 under the rule above.
 
 **Results — Metric A: heading detection P/R/F** (scored files = files with scored GT that the tool's format support covers):
 
 | Tool | tp | fp | fn | Precision P | Recall R | F1 | Scored files |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **allmarkdown** | **840** | **30** | **30** | **0.97** | **0.97** | **0.97** | 25/25 |
-| anymd | 205 | 195 | 665 | 0.513 | 0.236 | 0.322 | 25/25 |
+| **allmarkdown** | **842** | **29** | **29** | **0.97** | **0.97** | **0.97** | 25/25 |
+| anymd | 205 | 195 | 666 | 0.513 | 0.235 | 0.323 | 25/25 |
 | anydoc | 132 | 908 | 412 | 0.127 | 0.243 | 0.167 | 19/25 |
-| pandoc | 27 | 0 | 341 | 1.000 | 0.073 | 0.137 | 14/25 |
-| docforge | 32 | 395 | 469 | 0.075 | 0.064 | 0.068 | 10/25 |
-| markitdown | 28 | 0 | 842 | 1.000 | 0.032 | 0.062 | 25/25 |
+| pandoc | 27 | 0 | 342 | 1.000 | 0.073 | 0.136 | 14/25 |
+| docforge | 32 | 395 | 469 | 0.075 | 0.064 | 0.069 | 10/25 |
+| markitdown | 28 | 0 | 843 | 1.000 | 0.032 | 0.062 | 25/25 |
 
 **Results — Metric B: heading structure (nesting consistency) and extra-detail**:
 
 | Tool | Nesting consistency | Consistent/adjacent pairs | Extra-detail | Legacy merged F1 (reference) |
 | --- | --- | --- | --- | --- |
-| **allmarkdown** | **1.00** | 804/804 | 8 | 0.97 |
+| **allmarkdown** | **1.00** | 805/805 | 8 | 0.97 |
 | anymd | 0.98 | 179/183 | 143 | 0.135 |
-| pandoc | 1.00 | 21/21 | 0 | 0.132 |
+| pandoc | 1.00 | 21/21 | 0 | 0.131 |
 | markitdown | 1.00 | 21/21 | 0 | 0.060 |
 | anydoc | 0.85 | 97/114 | 153 | 0.061 |
 | docforge | 0.80 | 20/25 | 7 | 0.030 |
@@ -273,7 +273,7 @@ Headings are split into **two independent metrics**, because "finding which line
 
 > **pandoc / markitdown's 1.00 nesting consistency is not evidence of level ability**: they are computed on only 21 adjacent heading pairs (almost all from docx/xlsx/txt samples), and they produce no headings at all on PDF. The sample is too small to conclude anything beyond "no level mistakes among the few headings they produce".
 
-> **anymd's 0.98 is already close to allmarkdown's 1.00**: anymd's real weakness is recall (0.236, producing no headings on many PDF/txt files), not level. anydoc's 0.85, by contrast, is a real level error (17 of 114 adjacent pairs have direction opposite to GT) — this is what distinguishes it from anymd.
+> **anymd's 0.98 is already close to allmarkdown's 1.00**: anymd's real weakness is recall (0.235, producing no headings on many PDF/txt files), not level. anydoc's 0.85, by contrast, is a real level error (17 of 114 adjacent pairs have direction opposite to GT) — this is what distinguishes it from anymd.
 
 > **The extra-detail column explains the different nature of "low precision"**: 143 of anymd's 195 extra headings are nested under a matched section (finer granularity); after removing them, its real structural false positives are about 52. Of anydoc's 908 extra headings, only 153 are finer granularity; the other 755 are chopped body text not nested under any matched section. The same "low precision" can mean a granularity difference or a real false-detection problem.
 
@@ -283,20 +283,20 @@ Headings are split into **two independent metrics**, because "finding which line
 
 | Tool | tp | fp | fn | Precision P | Recall R | F1 | Scored files | Page-unverified pairs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **allmarkdown** | 62 | 4 | 10 | 0.94 | 0.86 | **0.90** | 14/14 | 56 |
-| pandoc | 14 | 0 | 2 | **1.000** | 0.875 | 0.933 | **7/14** | 9 |
-| anydoc | 57 | 33 | 15 | 0.633 | 0.792 | 0.704 | 14/14 | 51 |
-| anymd | 70 | 71 | 2 | 0.496 | 0.972 | 0.657 | 14/14 | 65 |
-| docforge | 51 | 43 | 4 | 0.543 | 0.927 | 0.681 | 6/14 | 51 |
-| markitdown | 70 | 433 | 2 | 0.139 | 0.972 | 0.244 | 14/14 | 64 |
+| **allmarkdown** | **67** | **5** | **6** | 0.93 | 0.92 | **0.92** | 15/15 | 61 |
+| pandoc | 14 | 0 | 2 | **1.000** | 0.875 | 0.933 | **7/15** | 9 |
+| anydoc | 58 | 66 | 15 | 0.468 | 0.795 | 0.589 | 15/15 | 52 |
+| anymd | 71 | 84 | 2 | 0.458 | 0.973 | 0.623 | 15/15 | 66 |
+| docforge | 51 | 43 | 5 | 0.543 | 0.911 | 0.680 | 7/15 | 51 |
+| markitdown | 71 | 442 | 2 | 0.138 | 0.973 | 0.242 | 15/15 | 65 |
 
 > **`Page-unverified pairs`** counts matched table pairs where at least one side has no page number, so the pair was aligned by sequence order only. These pairs count as TP by sequence position, but the page correspondence is unverified and should not be read as passing the page-tolerance check. In this run most PDF output has no usable page numbers, and only the spreadsheet samples can verify sheet index — so the ±1 page rule rarely binds. The per-sample counts are printed by the evaluation script.
 
-> **Read pandoc's table row with care**: its P=1.000 / F1=0.933 is computed on only 7 of the 14 table-scored files. It has no PDF reader, so 56 of the 72 GT table blocks (55 of them on the 6 PDF files it cannot open, plus `bench_xls.xls`) never enter its denominator. Against the same 14 files, allmarkdown, anydoc, and anymd score 0.90 / 0.704 / 0.657 respectively, so allmarkdown has the highest table F1 among tools that attempt the full set in this evaluation set.
+> **Read pandoc's table row with care**: its P=1.000 / F1=0.933 is computed on only 7 of the 15 table-scored files. It has no PDF reader, so 57 of the 73 GT table blocks (56 of them on the 7 PDF files it cannot open, plus `bench_xls.xls`) never enter its denominator. Against the same 15 files, allmarkdown, anydoc, and anymd score 0.92 / 0.589 / 0.623 respectively, so allmarkdown has the highest table F1 among tools that attempt the full set in this evaluation set.
 
-> **docforge's tables are "high recall, mid precision", scored on only 6 PDFs**: tp 51 / fp 43 / fn 4, recall 0.927 on par with anymd, precision 0.543 higher than anymd's 0.496. Its false positives concentrate in `gov_nist` (9 tp / 39 fp), while real-layout tables do well — `resnet` 13/0/1, `中芯` 18/4/0, `paper_bert` 5/0/3. In other words, on the one format it actually declares, its table-structure recognition is genuinely usable; but 6/14 coverage means this 0.681 cannot be ranked alongside allmarkdown's 0.90 (14/14).
+> **docforge's tables are "high recall, mid precision", scored on only 7 PDFs**: tp 51 / fp 43 / fn 5, recall 0.911 slightly below anymd's 0.973, precision 0.543 higher than anymd's 0.458. Its false positives concentrate in `gov_nist` (9 tp / 39 fp), while real-layout tables do well — `resnet` 13/0/1, `中芯` 18/4/0, `paper_bert` 5/0/3 (it misses `EU_MDD`'s amendments table). In other words, on the one format it actually declares, its table-structure recognition is genuinely usable; but 7/15 coverage means this 0.680 cannot be ranked alongside allmarkdown's 0.92 (15/15).
 
-> **anymd and markitdown share a 0.972 table recall but for different reasons**: both slice body/image regions into many table blocks (fp 71 / 433), with anymd's extra table blocks about 1/6 of markitdown's. anydoc's table coverage is complete (14/14), at the cost of 15 misses (mainly resnet's 8 and 中芯's 4).
+> **anymd and markitdown share a 0.973 table recall but for different reasons**: both slice body/image regions into many table blocks (fp 84 / 442), with anymd's extra table blocks about 1/5 of markitdown's. anydoc's table coverage is complete (15/15), at the cost of 15 misses (mainly resnet's 8 and 中芯's 4) and 66 extra blocks (33 of them on `EU_MDD`'s amendments table alone).
 
 **Results — per-sample detail (headings)**: each cell is `detection tp/fp/fn`, with `nesting consistent/adjacent pairs` in parentheses; `extra` is that sample's extra-detail count. `n/a` = no scored GT headings in that sample; `✗` = format not supported; `fail` = supported but conversion failed, all GT counted as misses; `ext` = converted successfully but outside docforge's declared scope, not scored under the coverage rule.
 
@@ -304,34 +304,34 @@ Headings are split into **two independent metrics**, because "finding which line
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | bench_docx (docx) | 3 | 3/0/0 (2/2) | 3/0/0 (2/2) | 3/0/0 (2/2) | 3/0/0 (2/2) | 3/0/0 (2/2) | ext |
 | bench_pdf (pdf) | 0 | n/a | n/a | ✗ | n/a | n/a | n/a |
-| bench_txt (txt) | 4 | 4/0/0 (3/3) | 0/0/4 (—) | 0/0/4 (—) | ✗ | 0/0/4 (—) | ext |
-| bench_xls (xls) | 1 | 1/0/0 (—) | 1/0/0 (—) | ✗ | 0/0/1 (—) | 1/0/0 (—) | ✗ |
+| bench_txt (txt) | 4 | 4/0/0 (3/3) | 0/0/4 (0/0) | 0/0/4 (0/0) | ✗ | 0/0/4 (0/0) | ext |
+| bench_xls (xls) | 1 | 1/0/0 (0/0) | 1/0/0 (0/0) | ✗ | 0/0/1 (0/0) | 1/0/0 (0/0) | ✗ |
 | bench_xlsx (xlsx) | 2 | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | ext |
-| messy.docx (docx) | 2 | 2/0/0 (1/1) | 0/0/2 (—) | 0/0/2 (—) | 0/0/2 (—) | 0/0/2 (—) | ext |
-| messy.pdf (pdf) | 6 | 6/0/0 (5/5) | 0/0/6 (—) | ✗ | fail | 0/0/6 (—) | 6/0/0 (4/5) |
-| messy.txt (txt) | 2 | 2/0/0 (1/1) | 0/0/2 (—) | 0/0/2 (—) | ✗ | 0/0/2 (—) | ext |
-| messy.xlsx (xlsx) | 1 | 1/0/0 (—) | 1/0/0 (—) | 1/0/0 (—) | 0/0/1 (—) | 1/0/0 (—) | ext |
-| EU_MDD (pdf) | 123 | 117/6/6 (116/116, extra 5) | 0/0/123 (—) | ✗ | 2/276/121 (1/1) | 51/15/72 (47/50) | 2/336/121 (1/1) |
-| GDPR_2016_679 (pdf) | 126 | 124/1/2 (123/123) | 0/0/126 (—) | ✗ | 0/241/126 (—) | 0/4/126 (—) | 0/2/126 (—) |
+| messy.docx (docx) | 2 | 2/0/0 (1/1) | 0/0/2 (0/0) | 0/0/2 (0/0) | 0/0/2 (0/0) | 0/0/2 (0/0) | ext |
+| messy.pdf (pdf) | 6 | 6/0/0 (5/5) | 0/0/6 (0/0) | ✗ | fail | 0/0/6 (0/0) | 6/0/0 (4/5) |
+| messy.txt (txt) | 2 | 2/0/0 (1/1) | 0/0/2 (0/0) | 0/0/2 (0/0) | ✗ | 0/0/2 (0/0) | ext |
+| messy.xlsx (xlsx) | 1 | 1/0/0 (0/0) | 1/0/0 (0/0) | 1/0/0 (0/0) | 0/0/1 (0/0) | 1/0/0 (0/0) | ext |
+| EU_MDD (pdf) | 123 | 117/6/6 (116/116, extra 5) | 0/0/123 (0/0) | ✗ | 2/276/121 (1/1) | 51/15/72 (47/50) | 2/336/121 (1/1) |
+| GDPR_2016_679 (pdf) | 126 | 124/1/2 (123/123) | 0/0/126 (0/0) | ✗ | 0/241/126 (0/0) | 0/4/126 (0/0) | 0/2/126 (0/0) |
 | autogen_paper (docx) | 4 | 4/0/0 (2/2) | 3/0/1 (2/2) | 3/0/1 (2/2) | 4/0/0 (2/2) | 4/0/0 (2/2) | ext |
-| gan (pdf) | 13 | 13/3/0 (11/11) | 0/0/13 (—) | ✗ | 12/9/1 (8/10, extra 5) | 13/2/0 (11/11) | 2/10/11 (1/1) |
-| gov_nist_digital_identity (pdf) | 49 | 47/2/2 (46/46) | 0/0/49 (—) | ✗ | 11/191/38 (8/10, extra 2) | 41/15/8 (40/40) | 0/7/49 (—) |
-| paper_attention (pdf) | 27 | 27/0/0 (25/25) | 0/0/27 (—) | ✗ | 25/14/2 (22/24) | 25/1/2 (23/23) | 3/9/24 (2/2) |
-| paper_bert (pdf) | 33 | 32/0/1 (30/30) | 0/0/33 (—) | ✗ | 28/14/5 (15/26) | 22/1/11 (19/20) | 0/14/33 (—) |
-| resnet (pdf) | 18 | 14/1/4 (12/12) | 0/0/18 (—) | ✗ | 17/6/1 (15/15, extra 3) | 14/1/4 (12/12) | 18/9/0 (12/16, extra 7) |
-| rfc2616 (txt) | 252 | 251/15/1 (250/250, extra 3) | 0/0/252 (—) | 0/0/252 (—) | ✗ | 0/0/252 (—) | ext |
-| rfc791 (txt) | 19 | 19/1/0 (17/17) | 0/0/19 (—) | 0/0/19 (—) | ✗ | 0/0/19 (—) | ext |
-| rfc793 (txt) | 31 | 30/0/1 (28/28) | 0/0/31 (—) | 0/0/31 (—) | ✗ | 0/0/31 (—) | ext |
+| gan (pdf) | 13 | 13/3/0 (11/11) | 0/0/13 (0/0) | ✗ | 12/9/1 (8/10, extra 5) | 13/2/0 (11/11) | 2/10/11 (1/1) |
+| gov_nist_digital_identity (pdf) | 49 | 48/1/1 (46/46) | 0/0/49 (0/0) | ✗ | 11/191/38 (8/10, extra 2) | 41/15/8 (40/40) | 0/7/49 (0/0) |
+| paper_attention (pdf) | 27 | 27/0/0 (25/25) | 0/0/27 (0/0) | ✗ | 25/14/2 (22/24) | 25/1/2 (23/23) | 3/9/24 (2/2) |
+| paper_bert (pdf) | 33 | 32/1/1 (30/30) | 0/0/33 (0/0) | ✗ | 28/14/5 (15/26) | 22/1/11 (19/20) | 0/14/33 (0/0) |
+| resnet (pdf) | 18 | 14/1/4 (12/12) | 0/0/18 (0/0) | ✗ | 17/6/1 (15/15, extra 3) | 14/1/4 (12/12) | 18/9/0 (12/16, extra 7) |
+| rfc2616 (txt) | 252 | 251/15/1 (250/250, extra 3) | 0/0/252 (0/0) | 0/0/252 (0/0) | ✗ | 0/0/252 (0/0) | ext |
+| rfc791 (txt) | 20 | 20/0/0 (18/18) | 0/0/20 (0/0) | 0/0/20 (0/0) | ✗ | 0/0/20 (0/0) | ext |
+| rfc793 (txt) | 31 | 30/0/1 (28/28) | 0/0/31 (0/0) | 0/0/31 (0/0) | ✗ | 0/0/31 (0/0) | ext |
 | sample1 (docx) | 17 | 17/0/0 (15/15) | 16/0/1 (15/15) | 16/0/1 (15/15) | 17/0/0 (15/15) | 17/0/0 (15/15) | ext |
-| sample_spreadsheet (xlsx) | 2 | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 1/0/1 (—) | ext |
-| 中芯国际2026Q3 (pdf) | 26 | 14/0/12 (12/12) | 0/0/26 (—) | ✗ | 0/2/26 (—) | 0/1/26 (—) | 0/2/26 (—) |
-| 医疗器械经营监督管理办法 (pdf) | 80 | 80/0/0 (78/78) | 0/0/80 (—) | ✗ | 0/0/80 (—) | 1/0/79 (—) | 1/6/79 (—) |
-| 医疗器械经营质量管理规范 (docx) | 11 | 11/0/0 (9/9) | 0/0/11 (—) | 0/0/11 (—) | 9/155/2 (7/7, extra 143) | 9/155/2 (7/7, extra 143) | ext |
-| 政府工作报告2026 (txt) | 18 | 17/1/1 (16/16) | 0/0/18 (—) | 0/0/18 (—) | ✗ | 0/0/18 (—) | ext |
+| sample_spreadsheet (xlsx) | 2 | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 2/0/0 (1/1) | 1/0/1 (0/0) | ext |
+| 中芯国际2026Q3 (pdf) | 26 | 14/0/12 (12/12) | 0/0/26 (0/0) | ✗ | 0/2/26 (0/0) | 0/1/26 (0/0) | 0/2/26 (0/0) |
+| 医疗器械经营监督管理办法 (pdf) | 80 | 80/0/0 (78/78) | 0/0/80 (0/0) | ✗ | 0/0/80 (0/0) | 1/0/79 (0/0) | 1/6/79 (0/0) |
+| 医疗器械经营质量管理规范 (docx) | 11 | 11/0/0 (9/9) | 0/0/11 (0/0) | 0/0/11 (0/0) | 9/155/2 (7/7, extra 143) | 9/155/2 (7/7, extra 143) | ext |
+| 政府工作报告2026 (txt) | 18 | 17/1/1 (16/16) | 0/0/18 (0/0) | 0/0/18 (0/0) | ✗ | 0/0/18 (0/0) | ext |
 
-> In the table, `—` means the sample produced no comparable adjacent heading pairs (mostly 0 or 1 matched headings), so it does not enter the nesting-consistency denominator. GT heading counts already exclude the main title (e.g. EU_MDD has 124 GT headings, 123 after removing the main title).
+> In the table, `—` means the sample produced no comparable adjacent heading pairs (mostly 0 or 1 matched headings), so it does not enter the nesting-consistency denominator. The scored GT heading count includes the main title where the document has one (e.g. EU_MDD has 123 GT entries, the first of which is the main title); when scoring, the main title is still checked separately and removed from body comparison.
 
-**Results — per-sample detail (table blocks)**: each cell is `tp/fp/fn`. Only the 14 samples with GT table blocks are listed; the other 12 samples (`bench_pdf`, `bench_txt`, `messy.pdf`, `messy.txt`, EU_MDD, GDPR, the three RFCs, the two 医疗器械 documents, 政府工作报告) have no GT table blocks and are marked n/a.
+**Results — per-sample detail (table blocks)**: each cell is `tp/fp/fn`. Only the 15 samples with GT table blocks are listed; the other 11 samples (`bench_pdf`, `bench_txt`, `messy.pdf`, `messy.txt`, GDPR, the three RFCs, the two 医疗器械 documents, 政府工作报告) have no GT table blocks and are marked n/a.
 
 | Sample (format) | Scored GT table blocks | allmarkdown | markitdown | pandoc | anydoc | anymd | docforge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -340,19 +340,22 @@ Headings are split into **two independent metrics**, because "finding which line
 | bench_xlsx (xlsx) | 2 | 2/0/0 | 2/0/0 | 2/0/0 | 2/0/0 | 2/0/0 | ext |
 | messy.docx (docx) | 2 | 1/0/1 | 1/0/1 | 1/0/1 | 1/0/1 | 1/0/1 | ext |
 | messy.xlsx (xlsx) | 1 | 1/0/0 | 1/0/0 | 1/0/0 | 1/0/0 | 1/0/0 | ext |
+| EU_MDD (pdf) | 1 | 1/0/0 | 1/9/0 | ✗ | 1/33/0 | 1/13/0 | 0/0/1 |
 | autogen_paper (docx) | 1 | 1/0/0 | 1/0/0 | 1/0/0 | 1/0/0 | 1/0/0 | ext |
-| gan (pdf) | 2 | 1/0/1 | 2/24/0 | ✗ | 2/1/0 | 2/8/0 | 2/0/0 |
-| gov_nist_digital_identity (pdf) | 9 | 9/4/0 | 9/7/0 | ✗ | 9/24/0 | 9/14/0 | 9/39/0 |
-| paper_attention (pdf) | 4 | 4/0/0 | 4/9/0 | ✗ | 3/0/1 | 4/10/0 | 4/0/0 |
-| paper_bert (pdf) | 8 | 2/0/6 | 8/126/0 | ✗ | 8/8/0 | 8/15/0 | 5/0/3 |
-| resnet (pdf) | 14 | 13/0/1 | 14/214/0 | ✗ | 6/0/8 | 14/19/0 | 13/0/1 |
+| gan (pdf) | 2 | 2/0/0 | 2/24/0 | ✗ | 2/1/0 | 2/8/0 | 2/0/0 |
+| gov_nist_digital_identity (pdf) | 9 | 5/0/4 | 9/7/0 | ✗ | 9/24/0 | 9/14/0 | 9/39/0 |
+| paper_attention (pdf) | 4 | 4/2/0 | 4/9/0 | ✗ | 3/0/1 | 4/10/0 | 4/0/0 |
+| paper_bert (pdf) | 8 | 8/2/0 | 8/126/0 | ✗ | 8/8/0 | 8/15/0 | 5/0/3 |
+| resnet (pdf) | 14 | 14/1/0 | 14/214/0 | ✗ | 6/0/8 | 14/19/0 | 13/0/1 |
 | sample1 (docx) | 6 | 5/0/1 | 5/0/1 | 5/0/1 | 5/0/1 | 5/0/1 | ext |
 | sample_spreadsheet (xlsx) | 2 | 2/0/0 | 2/0/0 | 2/0/0 | 2/0/0 | 2/0/0 | ext |
 | 中芯国际2026Q3 (pdf) | 18 | 18/0/0 | 18/53/0 | ✗ | 14/0/4 | 18/5/0 | 18/4/0 |
 
-> `sample1` has 6 GT table blocks and all five tools hit only 5 — the same single failure (a table at the end of the document is missed).
+> `sample1` has 6 GT table blocks and all five tools hit only 5 — the same single failure (the nested inner table is absorbed into its outer table instead of being emitted as its own block).
 
-> docforge's `ext` cells mean the same as in the heading table: output kept but outside the declared scope, so not scored. Its actually scored files are only the 6 PDF samples, which together exactly equal the summary row's tp 51 / fp 43 / fn 4.
+> allmarkdown's 6 table misses are 4 framed tables in `gov_nist` (Tables 5-1/5-2/5-3 are single-column ruled boxes and Table 6-1 shares one frame with body prose) plus 1 table at the end of `messy.docx` and 1 nested inner table in `sample1`; its 5 extra blocks are 2 figure-label grids in `paper_attention`, 2 fragments of tables split by layout in `paper_bert` (Table 2 across two columns, Table 7 into two sub-blocks) and 1 in `resnet`.
+
+> docforge's `ext` cells mean the same as in the heading table: output kept but outside the declared scope, so not scored. Its actually scored files are only the 7 PDF samples, which together exactly equal the summary row's tp 51 / fp 43 / fn 5.
 
 ### 5.4 Runtime (input throughput)
 
@@ -362,28 +365,28 @@ Headings are split into **two independent metrics**, because "finding which line
 
 | Tool | Input throughput | Wall time | Input size | Files converted |
 | --- | --- | --- | --- | --- |
-| anydoc | **3.87 MB/s** | 2.4s | 9.24 MB | 19 |
-| anymd | 3.58 MB/s | 2.8s | 10.05 MB | 26 |
-| pandoc | 0.66 MB/s | 3.5s | 2.34 MB | 14 |
-| allmarkdown | 0.48 MB/s | 20.8s | 10.05 MB | 26 |
-| docforge | 0.18 MB/s | 56.1s | 10.04 MB | 25 |
-| markitdown | 0.12 MB/s | 82.7s | 10.05 MB | 26 |
+| anydoc | **3.71 MB/s** | 2.5s | 9.24 MB | 19 |
+| anymd | 2.18 MB/s | 4.6s | 10.05 MB | 26 |
+| pandoc | 0.33 MB/s | 7.1s | 2.34 MB | 14 |
+| allmarkdown | 0.13 MB/s | 75.7s | 10.05 MB | 26 |
+| docforge | 0.13 MB/s | 77.4s | 10.04 MB | 25 |
+| markitdown | 0.04 MB/s | 234.2s | 10.05 MB | 26 |
 
 > **Caveats, because this number is a reference rather than a pure algorithm benchmark:**
-> 1. **Throughput depends on document content, not just format.** A text-only PDF parses far faster than an image-heavy or table-dense one, so two tools covering different file sets are not measuring the same workload. allmarkdown, markitdown, and anymd all cover all 26 files (10.05 MB); docforge covers 25 (10.04 MB, its only failure `rfc2616.txt` exceeds its 500-page limit); pandoc's 14 files and anydoc's 19 files are different, smaller subsets (2.34 MB and 9.24 MB), so the cross-tool comparison is indicative only. anydoc and anymd are close in value but cover different file sets, so no speed ranking can be read from that.
-> 2. **Small files are dominated by process start-up.** `sample_spreadsheet.xlsx` is 11 KB, yet markitdown takes 1.5s on it while allmarkdown, pandoc, anydoc, and anymd each finish in 0.0–0.1s — that gap more likely comes from library loading than from conversion itself, and it inflates the per-megabyte cost of any tool that pays a fixed start-up fee. anymd is a prebuilt Rust binary with almost no interpreter start-up cost, which is one reason for its high throughput. docforge is likewise a Python CLI, and its 0.18 MB/s is dragged by the same start-up cost.
-> 3. **Fast is not the same as good.** anydoc finishes EU_MDD (271 KB) in 0.3s while allmarkdown takes 3.7s, but anydoc's heading detection on that file is 2 tp / 276 fp: this may be related to it doing less layout analysis on that file. Read this table together with 5.3, never alone.
-> 4. **Single-run timing fluctuates noticeably.** On repeated runs on the same machine, allmarkdown's total time is about 20.8s (previous 20.6s, this run 20.8s, small fluctuation), while markitdown floats between 83–112s. This table is therefore only good for order-of-magnitude judgment, not for ranking two adjacent tools.
+> 1. **Throughput depends on document content, not just format.** A text-only PDF parses far faster than an image-heavy or table-dense one, so two tools covering different file sets are not measuring the same workload. allmarkdown, markitdown, and anymd all cover all 26 files (10.05 MB); docforge covers 25 (10.04 MB, its only failure `rfc2616.txt` exceeds its 500-page limit); pandoc's 14 files and anydoc's 19 files are different, smaller subsets (2.34 MB and 9.24 MB), so the cross-tool comparison is indicative only. anydoc and anymd are the two fastest but cover different file sets (19 vs 26 files), so no speed ranking can be read from that.
+> 2. **Small files are dominated by process start-up.** `sample_spreadsheet.xlsx` is 11 KB, yet markitdown takes 6.8s on it and docforge takes 0.9s, while allmarkdown and anydoc finish in 0.0s, anymd in 0.1s, and pandoc in 0.2s — that gap more likely comes from library loading than from conversion itself, and it inflates the per-megabyte cost of any tool that pays a fixed start-up fee. anymd is a prebuilt Rust binary with almost no interpreter start-up cost, which is one reason for its high throughput. docforge is likewise a Python CLI, and its 0.13 MB/s is dragged by the same start-up cost.
+> 3. **Fast is not the same as good.** anydoc finishes EU_MDD (271 KB) in 0.3s while allmarkdown takes 14.4s, but anydoc's heading detection on that file is 2 tp / 276 fp and its table output is 1 tp / 33 fp: this may be related to it doing less layout analysis on that file. Read this table together with 5.3, never alone.
+> 4. **Single-run timing fluctuates noticeably, and across machines even more.** On this run's machine allmarkdown's total time is about 75.7s (previous run on the same machine 111.2s), while an earlier report on a faster machine recorded 20.8s for the same suite; markitdown floats between 80–234s across runs and machines. This table is therefore only good for order-of-magnitude judgment, not for ranking two adjacent tools.
 
 ## 6. Conclusion
 
 - **Format coverage**: allmarkdown, markitdown, and anymd all support 5/6 (only lacking legacy .doc); pandoc lacks pdf/xls/.doc, only 3/6; anydoc supports .doc but lacks txt. docforge shows 4/6 on the table, but it only **declares** pdf support — its docx/xlsx/txt "successes" are PyMuPDF's text fallback (the xlsx output is even a 0-byte empty file), and under this run's rules they are not scored, so its actually scored format in 5.2 / 5.3 is pdf only (1/6).
 - **Content fidelity**: on the 26 preset checks over 5 synthetic samples, allmarkdown passes all of them (26/26); this only means these assertions hold, not that the whole file is intact. anymd 18/26, anydoc 17/23, pandoc 15/19, markitdown 14/26 — the losses concentrate in inline code, xlsx/xls table line breaks, PDF inline styles, and txt heading inference; the single link check is 1/1 for all five tools. docforge has only PDF's 4 assertions in its denominator and passes 1 (1/4), with all three PDF inline styles lost.
-- **Semantic recognition (headings)**: heading detection F1 = 0.97 (tp 840 / fp 30 / fn 30) and nesting consistency 1.00 (804/804) — the only tool in this evaluation set with both high detection recall and high structure consistency. anymd's detection F1 is 0.322 but its nesting consistency is 0.98 — its weakness is "not producing headings" (many PDF/txt files output 0 headings), not "ordering levels wrong"; anydoc's detection F1 is 0.167 and its nesting consistency 0.85, weak on both. markitdown and pandoc have detection precision 1.000 but recall only 0.032 / 0.073. docforge's detection F1 is 0.068 (tp 32 / fp 395 / fn 469, 10 scored files), with false positives almost entirely from `EU_MDD` alone (338 heading blocks, 336 false positives) and only 1/80 headings hit on the Chinese regulation `医疗器械经营监督管理办法`, showing its "Chinese official documents" positioning did not translate into actual heading ability.
-- **Semantic recognition (tables)**: table P/R/F1 = 0.94 / 0.86 / 0.90, covering all 14 files with GT table blocks, the highest F1 among tools that attempt the full set. docforge is 0.543 / 0.927 / 0.681 on its 6 scored PDFs — recall on par with anymd, precision higher, and its real-layout tables (resnet 13/0/1, 中芯 18/4/0) come close to allmarkdown.
-- **Beware of coverage-driven rankings**: pandoc's table F1=0.933 comes from 7/14 scored files only — it has no PDF reader, so 56 of the 72 GT table blocks are excluded from its denominator. Its high number measures a narrower capability, not better table parsing. docforge's 6/14 is the same: its 0.681 cannot be ranked alongside allmarkdown's 0.90.
+- **Semantic recognition (headings)**: heading detection F1 = 0.97 (tp 842 / fp 29 / fn 29) and nesting consistency 1.00 (805/805) — the only tool in this evaluation set with both high detection recall and high structure consistency. anymd's detection F1 is 0.323 but its nesting consistency is 0.98 — its weakness is "not producing headings" (many PDF/txt files output 0 headings), not "ordering levels wrong"; anydoc's detection F1 is 0.167 and its nesting consistency 0.85, weak on both. markitdown and pandoc have detection precision 1.000 but recall only 0.032 / 0.073. docforge's detection F1 is 0.069 (tp 32 / fp 395 / fn 469, 10 scored files), with false positives almost entirely from `EU_MDD` alone (338 heading blocks, 336 false positives) and only 1/80 headings hit on the Chinese regulation `医疗器械经营监督管理办法`, showing its "Chinese official documents" positioning did not translate into actual heading ability.
+- **Semantic recognition (tables)**: table P/R/F1 = 0.93 / 0.92 / 0.92, covering all 15 files with GT table blocks, the highest F1 among tools that attempt the full set. docforge is 0.543 / 0.911 / 0.680 on its 7 scored PDFs — recall slightly below anymd, precision higher, and its real-layout tables (resnet 13/0/1, 中芯 18/4/0) come close to allmarkdown.
+- **Beware of coverage-driven rankings**: pandoc's table F1=0.933 comes from 7/15 scored files only — it has no PDF reader, so 57 of the 73 GT table blocks are excluded from its denominator. Its high number measures a narrower capability, not better table parsing. docforge's 7/15 is the same: its 0.680 cannot be ranked alongside allmarkdown's 0.92.
 - **Metric design orientation**: headings are split into "detection" and "structure" so that "not finding headings" and "ordering levels wrong" are exposed separately instead of masking each other. Under the legacy merged metric, anymd's F1 is only 0.135, looking barely better than anydoc's 0.061; but split apart, the two are completely different problems (anymd structure 0.98 vs anydoc 0.85). This is also why this report sets no single total score.
-- **Heading residual error**: allmarkdown has 30 false positives — 15 from rfc2616, 3 from gan, 2 from gov_nist — and 8 of them are "finer granularity nested under a matched section". This shows that numbering-dense plain-text standards still turn some non-heading lines into headings, but the error is a small residual rather than a deliberate recall/precision trade-off.
-- **Runtime (input throughput)**: allmarkdown converts 0.48 MB/s, higher than docforge (0.18 MB/s) and markitdown (0.12 MB/s), and lower than pandoc (0.66 MB/s), anymd (3.58 MB/s), and anydoc (3.87 MB/s). Because the tools convert different file subsets, and because throughput depends on document content and on fixed start-up cost, this is a reference point only and should always be read together with the accuracy tables.
-- **To improve**: allmarkdown's table recall (R=0.86) loses mainly to missed real tables in complex PDFs such as paper_bert (6 misses) and resnet (1 miss); heading misses are concentrated in 中芯国际2026Q3 (12), EU_MDD (6), resnet (4), and GDPR (2).
+- **Heading residual error**: allmarkdown has 29 false positives — 15 from rfc2616, 6 from EU_MDD, 3 from gan, and 1 each from GDPR, gov_nist, paper_bert, resnet, and 政府工作报告2026 — and 8 of them are "finer granularity nested under a matched section" (5 in EU_MDD, 3 in rfc2616). This shows that numbering-dense plain-text standards still turn some non-heading lines into headings, but the error is a small residual rather than a deliberate recall/precision trade-off.
+- **Runtime (input throughput)**: allmarkdown converts 0.13 MB/s, higher than markitdown (0.04 MB/s) and close to docforge (0.13 MB/s), but lower than pandoc (0.33 MB/s), anymd (2.18 MB/s), and anydoc (3.71 MB/s). Because the tools convert different file subsets, and because throughput depends on document content, machine speed, and fixed start-up cost, this is a reference point only and should always be read together with the accuracy tables.
+- **To improve**: allmarkdown's table recall (R=0.92) loses mainly to 4 framed tables in `gov_nist` (single-column ruled boxes and a table sharing its frame with body prose) plus 1 table at the end of `messy.docx` and 1 nested inner table in `sample1`; its precision (P=0.93) loses 5 blocks: 2 figure-label grids in `paper_attention`, 2 layout-split fragments in `paper_bert`, 1 in `resnet`. Heading misses are concentrated in 中芯国际2026Q3 (12), EU_MDD (6), resnet (4), and GDPR (2), with 1 each in the remaining 5 files (paper_bert, gov_nist, rfc2616, rfc793, 政府工作报告2026).
 - **Scope boundary**: DOCX `VerbatimChar` inline-code styling can be emitted as backticks; general code blocks, math formulas, and block quotes have no dedicated structural conversion. This evaluation does not measure those capabilities.

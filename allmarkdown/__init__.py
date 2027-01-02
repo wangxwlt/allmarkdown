@@ -3,7 +3,7 @@
 from . import formats  # noqa: F401  triggers format-module registration
 from .core import SUPPORTED_EXTENSIONS, convert_all, convert_to_md
 
-__version__ = "0.0.3"
+__version__ = "0.0.4"
 
 __all__ = [
     "SUPPORTED_EXTENSIONS",

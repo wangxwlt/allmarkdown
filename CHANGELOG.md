@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.4] - 2027-01-02
+
+### Added
+
+- Borderless and ruleless PDF table detection, grid reconstruction with merged cells and wrapped rows, two-column table handling, and false-positive suppression for formulas and body text.
+- Expanded tests covering PDF layout partitioning and table heuristics.
+
+### Changed
+
+- Speed up PDF conversion by replacing recursive column probing with band-based layout partitioning and extracting page words once per page.
+- Re-run the self-built and third-party benchmarks and update `docs/benchmark*.md`, `docs/third_party_bench.zh-CN.md`, and both READMEs.
+
+### Fixed
+
+- Heading and table recognition regressions on dense regulations, papers, and multi-column layouts.
+
 ## [0.0.3] - 2026-12-14
 
 ### Added

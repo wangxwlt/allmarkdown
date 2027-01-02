@@ -25,3 +25,7 @@ examples/benchmark_output/
 allmarkdown.code-workspace
 docs/RELEASE_SOP.md
 docs/third_party_bench.zh-CN.md
+
+# 三方评测持久化环境（本地保留，不进仓库）
+.bench/
+AGENTS.md

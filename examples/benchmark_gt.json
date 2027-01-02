@@ -2,7 +2,7 @@
   "_meta": {
     "note": "真值全部直接读原始文档/生成器得到，禁止以任何转换工具输出为依据。",
     "headings_rule": "标题按独立标题块提取：自带目录的 PDF 以目录条目为准（包括未编号条目）；无目录 PDF/docx 按大字号或标题样式的独立行判定；txt 仅识别段首（前有空行或行首缩进两字）的编号行；xlsx/xls 的 sheet 名位于文档标题之下（有主标题时为 level 2，无主标题时为 level 1）。文档真实主标题为 level 1，其文本记入 main_title；没有主标题的文档 main_title 为 null，正文顶层标题直接从 level 1 开始，不以文件名充当主标题；向下嵌套逐级递增。附录内部的编号条款标题计入。仅 PDF 元数据 Title 不计。",
-    "tables_rule": "仅记录源文档中识别为表格块的实例，不比较单元格内容或行列数。跨页续表（同一逻辑表延续到下一页）记为 1 个表格，page 取起始页。PDF 的 page 为从 1 开始的物理页码；XLS/XLSX 的 page 为从 1 开始的 sheet 序号；DOCX 的分页随排版环境变化，page 记为 null。",
+    "tables_rule": "仅记录源文档中识别为表格块的实例，不比较单元格内容或行列数。跨页续表（同一逻辑表延续到下一页）记为 1 个表格，page 取起始页；同一个带框表格内的多个分节（如 Warning Notice 的 Withdrawn/Superseding/Additional Information）仍记 1 个表格块。PDF 的 page 为从 1 开始的物理页码；XLS/XLSX 的 page 为从 1 开始的 sheet 序号；DOCX 的分页随排版环境变化，page 记为 null。",
     "word_count": "不列 GT（不同工具对'字'的统计口径不一，无唯一真值）。"
   },
   "formats": {
@@ -140,7 +140,11 @@
     },
     "EU_MDD_93_42_EEC_Medical_Device_Directive": {
       "main_title": "COUNCIL DIRECTIVE 93/42/EEC",
-      "tables": [],
+      "tables": [
+        {
+          "page": 1
+        }
+      ],
       "headings": [
         {
           "level": 1,
@@ -838,7 +842,7 @@
         },
         {
           "level": 3,
-          "text": "Section 4 Dat a protection officer"
+          "text": "Section 4 Data protection officer"
         },
         {
           "level": 4,
@@ -1147,13 +1151,13 @@
       ]
     },
     "gov_nist_digital_identity": {
-      "main_title": "NIST SP 800-63-3, Digital Identity Guidelines",
+      "main_title": "NIST Special Publication 800-63-3 Digital Identity Guidelines",
       "tables": [
         {
           "page": 1
         },
         {
-          "page": 1
+          "page": 13
         },
         {
           "page": 17
@@ -1180,7 +1184,7 @@
       "headings": [
         {
           "level": 1,
-          "text": "NIST SP 800-63-3, Digital Identity Guidelines"
+          "text": "NIST Special Publication 800-63-3 Digital Identity Guidelines"
         },
         {
           "level": 2,
@@ -2357,7 +2361,7 @@
         },
         {
           "level": 3,
-          "text": "4.1 Global Optimality of p_g = p_data"
+          "text": "4.1 Global Optimality of pg = pdata"
         },
         {
           "level": 3,
@@ -3478,6 +3482,10 @@
         {
           "level": 2,
           "text": "GLOSSARY"
+        },
+        {
+          "level": 2,
+          "text": "REFERENCES"
         }
       ]
     },

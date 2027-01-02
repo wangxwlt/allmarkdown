@@ -17,8 +17,8 @@ import pytest
 from allmarkdown.common import _build_heading_levels, _numbering_signature, _table_to_md
 from allmarkdown.core import convert_to_md
 from allmarkdown.formats.pdf import (
-    _expand_stacked_rows, _format_words, _is_numeric_cell, _numeric_column_anchors,
-    _region_is_figure,
+    _clean_table_rows, _expand_stacked_rows, _flatten_subheaders, _format_words,
+    _is_numeric_cell, _numeric_column_anchors, _region_is_figure, _render_rows_as_tables,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -359,6 +359,554 @@ def test_pdf_rich_text(tmp_path):
     assert "**This is bold text**" in lines
     assert "*This is italic text*" in lines
     assert "***This is bold italic text***" in lines
+
+
+def test_pdf_ruleless_table(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rows = [
+        ("Item", "Owner", "Status"),
+        ("Alpha", "Team A", "Open"),
+        ("Beta", "Team B", "Closed"),
+        ("Gamma", "Team C", "Open"),
+    ]
+    for ri, row in enumerate(rows):
+        y = 72 + ri * 18
+        for x, text in zip((72, 190, 310), row):
+            page.insert_text((x, y), text, fontsize=11)
+    pdf = tmp_path / "ruleless.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Item | Owner | Status |" in md
+    assert "| --- | --- | --- |" in md
+    assert "| Alpha | Team A | Open |" in md
+    assert "| Beta | Team B | Closed |" in md
+
+
+def test_pdf_ruleless_table_right_aligned_numbers(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    headers = ("Revenue", "2024", "2025")
+    for x, text in zip((72, 200, 300), headers):
+        page.insert_text((x, 72), text, fontsize=11)
+    data = [
+        ("Licensing", "1,000", "1,250"),
+        ("Services", "200", "2,400"),
+        ("Other", "35", "40"),
+    ]
+    for ri, (label, a, b) in enumerate(data, start=1):
+        y = 72 + ri * 18
+        page.insert_text((72, y), label, fontsize=11)
+        for text, right_x in ((a, 260), (b, 360)):
+            w = pymupdf.get_text_length(text, fontname="helv", fontsize=11)
+            page.insert_text((right_x - w, y), text, fontsize=11)
+    pdf = tmp_path / "ruleless_numbers.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Revenue | 2024 | 2025 |" in md
+    assert "| Licensing | 1,000 | 1,250 |" in md
+    assert "| Services | 200 | 2,400 |" in md
+
+
+def test_pdf_mixed_bordered_and_ruleless_tables(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    # Bordered table at the top.
+    xs = (72, 180, 300, 400)
+    ys = (60, 84, 108)
+    for y in ys:
+        page.draw_line((xs[0], y), (xs[-1], y), width=1)
+    for x in xs:
+        page.draw_line((x, ys[0]), (x, ys[-1]), width=1)
+    for ri in range(2):
+        for ci, text in enumerate(("Code", "Name", "Qty") if ri == 0 else ("A1", "Widget", "4")):
+            page.insert_text((xs[ci] + 4, ys[ri] + 16), text, fontsize=11)
+    # Ruleless table lower on the same page.
+    rows = [
+        ("Region", "Q1", "Q2"),
+        ("North", "10", "12"),
+        ("South", "7", "9"),
+        ("West", "5", "8"),
+    ]
+    for ri, row in enumerate(rows):
+        y = 180 + ri * 18
+        for x, text in zip((72, 220, 330), row):
+            page.insert_text((x, y), text, fontsize=11)
+    pdf = tmp_path / "mixed_tables.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Code | Name | Qty |" in md
+    assert "| A1 | Widget | 4 |" in md
+    assert "| Region | Q1 | Q2 |" in md
+    assert "| North | 10 | 12 |" in md
+
+
+def test_pdf_two_column_prose_is_not_a_table(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    left = [
+        "This is a long paragraph in the left column of a paper.",
+        "It continues with more prose text that should stay body",
+        "text and must not be mistaken for a borderless table by",
+        "the layout heuristics used for PDF conversion.",
+    ]
+    right = [
+        "This is a long paragraph in the right column of a paper.",
+        "It also continues with ordinary prose that should not be",
+        "split into table cells even though the two columns have",
+        "stable left edges across several consecutive lines.",
+    ]
+    for ri, (left_line, right_line) in enumerate(zip(left, right)):
+        y = 72 + ri * 16
+        page.insert_text((72, y), left_line, fontsize=10)
+        page.insert_text((320, y), right_line, fontsize=10)
+    pdf = tmp_path / "two_column_prose.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| ---" not in md
+    assert "long paragraph" in md
+
+
+def test_pdf_ruleless_table_beside_two_column_prose(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rows = [
+        ("Metric", "Base", "Ours"),
+        ("Score", "81.2", "86.4"),
+        ("Recall", "74.0", "79.5"),
+        ("Latency", "12", "15"),
+    ]
+    for ri, row in enumerate(rows):
+        y = 100 + ri * 18
+        for x, text in zip((50, 110, 180), row):
+            page.insert_text((x, y), text, fontsize=10)
+    prose = [
+        "This right column contains ordinary body text that should",
+        "continue as running prose across several lines rather than",
+        "being merged into the adjacent table or treated as a table",
+        "of its own merely because both columns have stable edges.",
+    ]
+    for ri in range(10):
+        y = 80 + ri * 14
+        page.insert_text((320, y), prose[ri % len(prose)], fontsize=9)
+    pdf = tmp_path / "table_beside_prose.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Metric | Base | Ours |" in md
+    assert "| Score | 81.2 | 86.4 |" in md
+    assert "ordinary body text" in md
+
+
+def test_pdf_ruleless_full_width_table_on_two_column_page(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    prose = [
+        "This column contains ordinary prose text that should remain body text",
+        "and should not be mistaken for a table merely due to alignment.",
+        "Another line of running prose continues the paragraph on this page.",
+    ]
+    for ri in range(14):
+        y = 70 + ri * 13
+        page.insert_text((55, y), prose[ri % 3], fontsize=8)
+        page.insert_text((320, y), prose[(ri + 1) % 3], fontsize=8)
+    rows = [
+        ("Model", "MNLI", "QQP", "SST-2"),
+        ("Base", "80.1", "88.2", "91.0"),
+        ("Ours", "84.6", "89.5", "93.2"),
+        ("Ensemble", "86.0", "90.1", "94.0"),
+    ]
+    for ri, row in enumerate(rows):
+        y = 320 + ri * 18
+        for x, text in zip((55, 200, 350, 470), row):
+            page.insert_text((x, y), text, fontsize=10)
+    pdf = tmp_path / "full_width_table.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Model | MNLI | QQP | SST-2 |" in md
+    assert "| Ensemble | 86.0 | 90.1 | 94.0 |" in md
+
+
+def test_pdf_figure_labels_are_not_ruleless_table(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.draw_line((50, 90), (420, 300), width=1)
+    rows = [("50", "50"), ("40", "40"), ("30", "30"), ("20", "20")]
+    for ri, (left, right) in enumerate(rows):
+        y = 120 + ri * 20
+        page.insert_text((120, y), left, fontsize=10)
+        page.insert_text((320, y), right, fontsize=10)
+    pdf = tmp_path / "figure_labels.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| ---" not in md
+
+
+def test_flatten_subheaders_multilevel_and_sparse():
+    # Parent header spanning two columns followed by a sub-header row.
+    rows = [
+        ["Model", "BLEU", "", "Training Cost", ""],
+        ["", "EN-DE", "EN-FR", "EN-DE", "EN-FR"],
+        ["ByteNet", "23.75", "24.2", "1.0", "1.2"],
+    ]
+    assert _flatten_subheaders(rows) == [
+        ["Model", "BLEU-EN-DE", "BLEU-EN-FR", "Training Cost-EN-DE", "Training Cost-EN-FR"],
+        ["ByteNet", "23.75", "24.2", "1.0", "1.2"],
+    ]
+    # A sparse sub-header under a merged parent in the middle of a wide table.
+    sparse = [
+        ["Shareholder", "Pledge Status", "", "Note"],
+        ["", "Status", "Count", ""],
+        ["A", "Pledged", "100", "ok"],
+    ]
+    assert _flatten_subheaders(sparse) == [
+        ["Shareholder", "Pledge Status-Status", "Pledge Status-Count", "Note"],
+        ["A", "Pledged", "100", "ok"],
+    ]
+    # Ordinary all-text data rows are not folded into the header.
+    plain = [["Name", "City", "Status"], ["Alice", "Paris", "Ok"]]
+    assert _flatten_subheaders(plain) == plain
+    # Data rows below the leading header block are never folded, even when an empty cell is
+    # followed by a text row that fills the gap.
+    data = [
+        ["Name", "Code", "Value"],
+        ["Alice", "A1", "10"],
+        ["Bob", "", "thirty"],
+        ["", "X9", "forty"],
+    ]
+    assert _flatten_subheaders(data) == data
+    # A fully populated next row is a separate row/table header, not a sub-header fill.
+    separate_rows = [
+        ["Step 5: Sign Here", "Under penalties of perjury ...", "", ""],
+        ["Employers Only", "Employer's name", "First date", "EIN"],
+    ]
+    assert _flatten_subheaders(separate_rows) == separate_rows
+    # One spanning parent label covering most of a wide table is not repeated into every column.
+    wide_parent = [
+        ["Age group", "Long merged heading\nwith several lines", "", "", "", "", "", ""],
+        ["", "", "Under 15", "15-64", "70+", "75+", "80+", "85+"],
+    ]
+    assert _flatten_subheaders(wide_parent) == wide_parent
+
+
+def test_merged_cells_do_not_duplicate_or_add_columns():
+    # A merged cell is emitted twice by find_tables (outer span + covered inner cell) and can also
+    # sit on an outer border that includes a narrow spacer column. Both forms must align to the same
+    # column center without duplicating text or creating phantom empty columns.
+    header = [
+        (10, 15, ""), (15, 90, "Name"), (90, 95, ""),
+        (95, 180, "Value"), (180, 185, ""),
+    ]
+    row_dup = [
+        (10, 95, "Alpha"), (15, 90, "Alpha"), None,
+        (95, 185, "42"), None,
+    ]
+    row_outer = [
+        (10, 95, "Beta"), None, None,
+        (95, 185, "7"), None,
+    ]
+    tables = _render_rows_as_tables(
+        [header, row_dup, row_outer], (10, 10, 185, 100), [], []
+    )
+    assert len(tables) == 1
+    assert tables[0]["md"] == (
+        "| Name | Value |\n"
+        "| --- | --- |\n"
+        "| Alpha | 42 |\n"
+        "| Beta | 7 |"
+    )
+
+
+def test_sparse_rows_attach_to_table_grid_and_keep_distinct_tables():
+    # A form-like region where most cells span several columns must stay attached to the multi-column
+    # header grid instead of becoming a header-only table plus a dropped sparse segment.
+    header = [
+        (35.8, 93.6, "Step 1"), (93.6, 273.6, "(a) First name"),
+        (273.6, 475.2, "Last name"), (475.2, 576.2, "(b) SSN"),
+    ]
+    sparse = [
+        [None, (93.6, 475.2, "Address"), None, (475.2, 576.2, "Match?")],
+        [None, (93.6, 475.2, "City or town"), None, None],
+        [None, (93.6, 576.2, "(c) Filing status"), None, None],
+    ]
+    tables = _render_rows_as_tables([header] + sparse, (35, 50, 576, 200), [], [])
+    assert len(tables) == 1
+    for text in ("Address", "City or town", "Filing status"):
+        assert text in tables[0]["md"]
+
+    # A three-column title grid followed by a four-column form grid is two distinct tables.
+    title = [
+        (35.8, 115.2, "Form W-4"), None, (115.2, 496.8, "Employee withholding"),
+        None, None, (496.8, 576.2, "OMB"),
+    ]
+    year = [None, None, None, None, None, (496.8, 576.2, "2024")]
+    step = [
+        (35.8, 93.6, "Step 1"), (93.6, 273.6, "(a) First name"), None,
+        (273.6, 475.2, "Last name"), (475.2, 576.2, "(b) SSN"), None,
+    ]
+    tables = _render_rows_as_tables(
+        [title, year, step] + sparse, (35, 35, 576, 220), [], []
+    )
+    assert len(tables) == 2
+    assert "2024" in tables[0]["md"]
+    assert "Step 1" in tables[1]["md"] and "Address" in tables[1]["md"]
+
+
+@pytest.mark.parametrize("reprint_header", [False, True])
+def test_pdf_table_continues_across_pages(tmp_path, reprint_header):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page1 = doc.new_page()
+    for ri, row in enumerate([
+        ("Name", "Value", "Note"),
+        ("Alpha", "10", "ok"),
+        ("Beta", "20", "ok"),
+    ]):
+        y = 660 + ri * 20
+        for x, text in zip((72, 220, 340), row):
+            page1.insert_text((x, y), text, fontsize=11)
+    page2 = doc.new_page()
+    rows = [("Gamma", "30", "ok"), ("Delta", "40", "ok"), ("Epsilon", "50", "ok")]
+    if reprint_header:
+        rows = [("Name", "Value", "Note")] + rows
+    for ri, row in enumerate(rows):
+        y = 80 + ri * 20
+        for x, text in zip((72, 220, 340), row):
+            page2.insert_text((x, y), text, fontsize=11)
+    pdf = tmp_path / "continued.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert md.count("| Name | Value | Note |") == 1
+    assert md.count("| --- | --- | --- |") == 1
+    expected = (
+        "| Name | Value | Note |\n"
+        "| --- | --- | --- |\n"
+        "| Alpha | 10 | ok |\n"
+        "| Beta | 20 | ok |\n"
+        "| Gamma | 30 | ok |\n"
+        "| Delta | 40 | ok |\n"
+        "| Epsilon | 50 | ok |"
+    )
+    assert expected in md
+
+
+def test_pdf_justified_prose_is_not_a_table(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    text = ("Benchmark leaderboards publish aggregate scores obtained from evaluation "
+            "servers worldwide and maintain detailed documentation online.")
+    page.insert_textbox(
+        pymupdf.Rect(300, 80, 470, 260), text, fontsize=10,
+        align=pymupdf.TEXT_ALIGN_JUSTIFY,
+    )
+    pdf = tmp_path / "justified.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| --- |" not in md
+
+
+def test_pdf_table_with_spanning_header_is_kept(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "System", fontsize=11)
+    # Header spanning both numeric columns: its text reaches across the first numeric anchor.
+    header = "Development Test"
+    w = pymupdf.get_text_length(header, fontname="helv", fontsize=11)
+    page.insert_text((380 - w, 72), header, fontsize=11)
+    for ri, (name, dev, test) in enumerate([
+        ("ESIM+GloVe", "51.9", "52.7"),
+        ("ESIM+ELMo", "59.1", "59.2"),
+        ("OpenAI GPT", "-", "78.0"),
+    ], start=1):
+        y = 72 + ri * 18
+        page.insert_text((72, y), name, fontsize=11)
+        for value, right in ((dev, 330), (test, 380)):
+            vw = pymupdf.get_text_length(value, fontname="helv", fontsize=11)
+            page.insert_text((right - vw, y), value, fontsize=11)
+    pdf = tmp_path / "spanning_header.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| ESIM+GloVe | 51.9 | 52.7 |" in md
+    assert "| ESIM+ELMo | 59.1 | 59.2 |" in md
+    assert "| OpenAI GPT | - | 78.0 |" in md
+
+
+def test_pdf_slide_background_image_keeps_table(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    # Full-page backdrop image under the slide content.
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False)
+    pix.clear_with(240)
+    page.insert_image(page.rect, pixmap=pix)
+    xs, ys = (72, 180, 300, 400), (60, 84, 108, 132, 156)
+    for y in ys:
+        page.draw_line((xs[0], y), (xs[-1], y), width=1)
+    for x in xs:
+        page.draw_line((x, ys[0]), (x, ys[-1]), width=1)
+    for ri, row in enumerate([
+        ("Code", "Name", "Qty"), ("A1", "Widget", "4"),
+        ("B2", "Gadget", "7"), ("C3", "Thing", "9"),
+    ]):
+        for ci, text in enumerate(row):
+            page.insert_text((xs[ci] + 4, ys[ri] + 16), text, fontsize=11)
+    pdf = tmp_path / "slide_background.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert "| Code | Name | Qty |" in md
+    assert "| A1 | Widget | 4 |" in md
+
+
+def test_pdf_mixed_full_width_header_then_two_columns(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text(
+        (42, 50),
+        "Annual Estimated Tax Worksheet for All Filers and Household Employers",
+        fontsize=11,
+    )
+    left = [
+        "Left column starts with a unique sentence.",
+        "Left column second line continues here.",
+        "Left column third line finishes the block.",
+        "Left column fourth line closes this paragraph.",
+    ]
+    right = [
+        "Right column starts with another sentence.",
+        "Right column second line continues here.",
+        "Right column third line finishes the block.",
+        "Right column fourth line closes this paragraph.",
+    ]
+    for ri, (left_line, right_line) in enumerate(zip(left, right)):
+        y = 100 + ri * 16
+        page.insert_text((42, y), left_line, fontsize=10)
+        page.insert_text((320, y), right_line, fontsize=10)
+    pdf = tmp_path / "mixed_header_columns.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert md.index("Left column fourth") < md.index("Right column starts")
+
+
+def test_pdf_three_column_reading_order(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    columns = [
+        ["First column first line.", "First column second line.",
+         "First column third line.", "First column final line."],
+        ["Middle column first line.", "Middle column second line.",
+         "Middle column third line.", "Middle column final line."],
+        ["Right column first line.", "Right column second line.",
+         "Right column third line.", "Right column final line."],
+    ]
+    for ci, lines in enumerate(columns):
+        x = 40 + ci * 190
+        for ri, line in enumerate(lines):
+            page.insert_text((x, 100 + ri * 16), line, fontsize=9)
+    pdf = tmp_path / "three_columns.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    assert md.index("First column final") < md.index("Middle column first")
+    assert md.index("Middle column final") < md.index("Right column first")
+
+
+def test_pdf_leader_dots_keep_right_reference_on_line(tmp_path):
+    pytest.importorskip("pymupdf")
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    rows = [
+        ("1", "Adjusted gross income you expect in 2024", "1"),
+        ("2a", "Deductions claimed on this worksheet", "2a"),
+        ("3", "Subtract the deduction from line one", "3"),
+    ]
+    for ri, (label, text, ref) in enumerate(rows):
+        y = 100 + ri * 16
+        page.insert_text((45, y), label, fontsize=10)
+        page.insert_text((70, y), text, fontsize=10)
+        for di in range(8):
+            page.insert_text((330 + di * 12, y), ".", fontsize=10)
+        page.insert_text((500, y), ref, fontsize=10)
+    pdf = tmp_path / "leader_dots.pdf"
+    doc.save(str(pdf))
+    doc.close()
+
+    md = convert_text(pdf)
+    lines = [line.strip() for line in md.splitlines() if line.strip()]
+    first = next(line for line in lines if "Adjusted gross income" in line)
+    assert first.startswith("1 Adjusted gross income") and first.endswith(" 1")
+    assert any("Deductions claimed" in line and line.endswith(" 2a") for line in lines)
+
+
+def test_clean_table_rows_keeps_form_ellipsis_and_strips_leaders():
+    # A form label ending in an ellipsis placeholder has no leader cells around it: keep it.
+    form = [["IF the entity on line 1 is a(n) . . .", "Answer"]]
+    assert _clean_table_rows(form) == form
+    # Dot-only cells mark a leader table, so the leader tail after the label is stripped.
+    leaders = [["White . . .", ".", ". 84,955"]]
+    assert _clean_table_rows(leaders) == [["White", ".", ". 84,955"]]
 
 
 def test_txt_headings(tmp_path):
